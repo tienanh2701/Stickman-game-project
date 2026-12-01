@@ -719,8 +719,9 @@ namespace StickmanBeatEmUp.UI
             barImg.color = new Color(0.05f, 0.09f, 0.16f, 0.88f);
             barImg.raycastTarget = true;
 
-            runtimeSaveButton = CreateRuntimeUtilityButton(runtimeUtilityBar.transform, "PauseSaveMatchButton", "LƯU TRẬN", new Vector2(-175f, 12f), new Vector2(165f, 44f), new Color(0.14f, 0.55f, 0.36f, 1f));
-            runtimeLoadButton = CreateRuntimeUtilityButton(runtimeUtilityBar.transform, "PauseLoadMatchButton", "TẢI TRẬN", new Vector2(0f, 12f), new Vector2(165f, 44f), new Color(0.16f, 0.44f, 0.72f, 1f));
+            // Căn đối xứng 2 nút LƯU TRẬN / TẢI TRẬN (-95 và +95), chừa chỗ gọn khi merge Settings từ fix/character-animations
+            runtimeSaveButton = CreateRuntimeUtilityButton(runtimeUtilityBar.transform, "PauseSaveMatchButton", "LƯU TRẬN", new Vector2(-95f, 12f), new Vector2(170f, 44f), new Color(0.14f, 0.55f, 0.36f, 1f));
+            runtimeLoadButton = CreateRuntimeUtilityButton(runtimeUtilityBar.transform, "PauseLoadMatchButton", "TẢI TRẬN", new Vector2(95f, 12f), new Vector2(170f, 44f), new Color(0.16f, 0.44f, 0.72f, 1f));
 
             runtimeSaveButton.onClick.AddListener(HandleSaveMatchClicked);
             runtimeLoadButton.onClick.AddListener(HandleLoadMatchClicked);
