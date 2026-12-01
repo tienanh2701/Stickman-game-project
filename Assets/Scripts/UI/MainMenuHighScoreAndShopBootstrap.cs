@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.IO;
 using System.Reflection;
 using TMPro;
 using UnityEngine;
@@ -13,23 +15,22 @@ namespace StickmanBeatEmUp.UI
     /// <summary>
     /// Bộ khởi tạo UI runtime không xâm lấn cho MainMenu:
     /// 1) Gắn nút [XẾP HẠNG] (mở HighScoreModalUI) ở góc phải trên (dưới nút CÀI ĐẶT của TV1, không chồng lấn).
-    /// 2) Gắn thanh mua/trang bị nhanh Item #4 (Tinh Chất Cuồng Nộ - RageElixir) tại runtime trong Shop
-    ///    mà KHÔNG sửa MainMenu.unity hay UIManager.cs (bảo toàn 100% test F05_T1/F05_T2 và 0 xung đột merge).
+    /// 2) Nâng cấp danh sách Shop thành ScrollRect có thanh cuộn dọc + lăn chuột mượt (ScrollEventForwarder)
+    ///    và tự sinh dòng vật phẩm thứ 4 chuẩn (ShopRow_RageElixir) đồng bộ 100% giao diện 3 dòng trên,
+    ///    gắn icon thật Icon_RageElixir.png — KHÔNG sửa MainMenu.unity hay UIManager.cs (giữ xanh F05_T1 & F11_T1).
     /// </summary>
     public class MainMenuHighScoreAndShopBootstrap : MonoBehaviour
     {
         private const string MAIN_MENU_SCENE_NAME = "MainMenu";
+        private const string RAGE_ELIXIR_ICON_RESOURCE = "Items/Sprites/Icon_RageElixir";
         private const BindingFlags NON_PUBLIC_INSTANCE = BindingFlags.Instance | BindingFlags.NonPublic;
 
         private static MainMenuHighScoreAndShopBootstrap instance;
         private static bool isQuitting;
 
         private Button highScoreButton;
-        private Button rageBuyButton;
-        private Button rageEquipQButton;
-        private Button rageEquipEButton;
-        private TMP_Text rageInfoText;
-        private TMP_Text rageStatusText;
+        private ScrollRect shopScrollRect;
+        private readonly List<UnityEngine.Object> runtimeLoadedAssets = new List<UnityEngine.Object>();
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStatics()
@@ -77,6 +78,7 @@ namespace StickmanBeatEmUp.UI
         {
             SceneManager.sceneLoaded -= HandleSceneLoaded;
             UnsubscribeRuntimeBindings();
+            CleanupRuntimeAssets();
             if (instance == this)
             {
                 instance = null;
@@ -106,11 +108,8 @@ namespace StickmanBeatEmUp.UI
             GameObject shopPanel = ReadPrivateField<GameObject>(uiManager, "shopPanel");
             if (shopPanel != null)
             {
-                EnsureRageElixirShopBar(shopPanel.transform);
+                UpgradeShopWithScrollAndRageElixirRow(shopPanel);
             }
-
-            SubscribeEconomyEvents();
-            RefreshRageElixirShopBar();
         }
 
         private void EnsureHighScoreButton(Transform mainMenuTransform)
@@ -166,141 +165,341 @@ namespace StickmanBeatEmUp.UI
             }
         }
 
-        private void EnsureRageElixirShopBar(Transform shopTransform)
+        private void UpgradeShopWithScrollAndRageElixirRow(GameObject shopPanel)
         {
-            if (shopTransform == null) return;
+            if (shopPanel == null) return;
 
-            Transform existing = shopTransform.Find("RuntimeRageElixirShopBar");
+            ShopManager shopManager = shopPanel.GetComponent<ShopManager>();
+            if (shopManager == null)
+            {
+                shopManager = ShopManager.Instance != null ? ShopManager.Instance : FindAnyObjectByType<ShopManager>();
+            }
+            if (shopManager == null) return;
+
+            Transform rowsContainer = shopPanel.transform.Find("ShopRowsContainer");
+            if (rowsContainer == null) return;
+
+            // Đảm bảo RageElixirSO có icon mới từ Resources/Items/Sprites/Icon_RageElixir.png
+            Sprite rageIcon = ResolveRageElixirIcon();
+            InventoryManager inv = InventoryManager.Instance;
+            if (inv != null && rageIcon != null)
+            {
+                ConsumableItemSO rageData = inv.GetItemData(ConsumableItemType.RageElixir);
+                if (rageData != null)
+                {
+                    rageData.icon = rageIcon;
+                }
+            }
+
+            // Đã nâng cấp ScrollRect rồi -> chỉ refresh UI
+            if (rowsContainer.Find("ShopScrollViewport") != null)
+            {
+                shopManager.RefreshShopUI();
+                return;
+            }
+
+            // Thu thập các dòng hiện có (SenzuBean, SpinalFluid, UltraDivineWater) trước khi chuyển vào ScrollContent
+            List<Transform> existingRows = new List<Transform>();
+            for (int i = 0; i < rowsContainer.childCount; i++)
+            {
+                Transform child = rowsContainer.GetChild(i);
+                if (child != null && child.name.StartsWith("ShopRow_", StringComparison.Ordinal))
+                {
+                    existingRows.Add(child);
+                }
+            }
+            if (existingRows.Count == 0) return;
+
+            // Tắt VerticalLayoutGroup trên ShopRowsContainer (giữ component để ShopManager.EnsureRowsLayoutContainer giữ đúng khung 1440x548)
+            VerticalLayoutGroup oldVlg = rowsContainer.GetComponent<VerticalLayoutGroup>();
+            if (oldVlg != null)
+            {
+                oldVlg.enabled = false;
+            }
+
+            RectTransform containerRt = rowsContainer.GetComponent<RectTransform>();
+            if (containerRt != null)
+            {
+                containerRt.anchorMin = new Vector2(0.5f, 0.5f);
+                containerRt.anchorMax = new Vector2(0.5f, 0.5f);
+                containerRt.pivot = new Vector2(0.5f, 0.5f);
+                containerRt.anchoredPosition = new Vector2(0f, -32f);
+                containerRt.sizeDelta = new Vector2(1440f, 548f);
+            }
+
+            // 1. Tạo Viewport có RectMask2D và vùng nhận sự kiện cuộn chuột (raycastTarget = true)
+            GameObject viewportObj = new GameObject("ShopScrollViewport", typeof(RectTransform), typeof(Image), typeof(RectMask2D));
+            viewportObj.transform.SetParent(rowsContainer, false);
+            RectTransform viewportRt = viewportObj.GetComponent<RectTransform>();
+            viewportRt.anchorMin = Vector2.zero;
+            viewportRt.anchorMax = Vector2.one;
+            viewportRt.offsetMin = Vector2.zero;
+            viewportRt.offsetMax = Vector2.zero;
+
+            Image viewportImg = viewportObj.GetComponent<Image>();
+            viewportImg.color = new Color(0f, 0f, 0f, 0f);
+            viewportImg.raycastTarget = true;
+
+            // 2. Tạo Content tự co giãn chiều cao theo tổng số dòng vật phẩm
+            GameObject contentObj = new GameObject(
+                "ShopScrollContent",
+                typeof(RectTransform),
+                typeof(VerticalLayoutGroup),
+                typeof(ContentSizeFitter));
+            contentObj.transform.SetParent(viewportObj.transform, false);
+
+            RectTransform contentRt = contentObj.GetComponent<RectTransform>();
+            contentRt.anchorMin = new Vector2(0f, 1f);
+            contentRt.anchorMax = new Vector2(1f, 1f);
+            contentRt.pivot = new Vector2(0.5f, 1f);
+            contentRt.anchoredPosition = Vector2.zero;
+            contentRt.sizeDelta = Vector2.zero;
+
+            VerticalLayoutGroup contentVlg = contentObj.GetComponent<VerticalLayoutGroup>();
+            contentVlg.spacing = 16f;
+            contentVlg.padding = new RectOffset(0, 0, 2, 10);
+            contentVlg.childAlignment = TextAnchor.UpperCenter;
+            contentVlg.childControlWidth = true;
+            contentVlg.childControlHeight = false;
+            contentVlg.childForceExpandWidth = true;
+            contentVlg.childForceExpandHeight = false;
+
+            ContentSizeFitter fitter = contentObj.GetComponent<ContentSizeFitter>();
+            fitter.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
+            fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+            // 3. Chuyển 3 dòng có sẵn vào ShopScrollContent
+            Transform templateRow = existingRows[existingRows.Count - 1];
+            for (int i = 0; i < existingRows.Count; i++)
+            {
+                existingRows[i].SetParent(contentObj.transform, false);
+                EnsureRowLayoutElement(existingRows[i].gameObject);
+            }
+
+            // 4. Nhân bản dòng mẫu tạo dòng thứ 4 chuẩn: ShopRow_RageElixir
+            if (contentObj.transform.Find("ShopRow_RageElixir") == null && templateRow != null)
+            {
+                GameObject rageRowObj = Instantiate(templateRow.gameObject, contentObj.transform, false);
+                rageRowObj.name = "ShopRow_RageElixir";
+                EnsureRowLayoutElement(rageRowObj);
+
+                ShopItemRow rageRow = BuildShopRowDescriptor(rageRowObj, ConsumableItemType.RageElixir, rageIcon);
+                AppendShopRowToManager(shopManager, rageRow);
+            }
+
+            // 5. Tạo thanh cuộn dọc (Scrollbar) đặt gọn bên phải danh sách trong ShopMainFrame
+            Scrollbar verticalScrollbar = CreateVerticalScrollbar(shopPanel.transform, rowsContainer.GetSiblingIndex() + 1);
+
+            // 6. Gắn ScrollRect dọc lên ShopRowsContainer
+            shopScrollRect = rowsContainer.GetComponent<ScrollRect>();
+            if (shopScrollRect == null)
+            {
+                shopScrollRect = rowsContainer.gameObject.AddComponent<ScrollRect>();
+            }
+            shopScrollRect.content = contentRt;
+            shopScrollRect.viewport = viewportRt;
+            shopScrollRect.horizontal = false;
+            shopScrollRect.vertical = true;
+            shopScrollRect.movementType = ScrollRect.MovementType.Clamped;
+            shopScrollRect.inertia = true;
+            shopScrollRect.decelerationRate = 0.135f;
+            shopScrollRect.scrollSensitivity = 38f;
+            shopScrollRect.verticalScrollbar = verticalScrollbar;
+            shopScrollRect.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.Permanent;
+
+            // 7. Gắn ScrollEventForwarder lên mọi dòng & nút Mua để lăn chuột / kéo trượt mượt ở mọi vị trí
+            AttachScrollForwarders(contentObj.transform, shopScrollRect);
+
+            Canvas.ForceUpdateCanvases();
+            LayoutRebuilder.ForceRebuildLayoutImmediate(contentRt);
+            shopScrollRect.verticalNormalizedPosition = 1f;
+            shopManager.RefreshShopUI();
+        }
+
+        private static void EnsureRowLayoutElement(GameObject rowObj)
+        {
+            if (rowObj == null) return;
+            LayoutElement le = rowObj.GetComponent<LayoutElement>();
+            if (le == null) le = rowObj.AddComponent<LayoutElement>();
+            le.preferredWidth = 1440f;
+            le.preferredHeight = 168f;
+            le.minHeight = 168f;
+        }
+
+        private static ShopItemRow BuildShopRowDescriptor(GameObject rowObj, ConsumableItemType itemType, Sprite iconSprite)
+        {
+            Image iconImg = rowObj.transform.Find("IconFrame/ItemIcon")?.GetComponent<Image>();
+            Text nameTxt = rowObj.transform.Find("NameText")?.GetComponent<Text>();
+            Text priceTxt = rowObj.transform.Find("PriceText")?.GetComponent<Text>();
+            Text ownedTxt = rowObj.transform.Find("OwnedText")?.GetComponent<Text>();
+            Button buyBtn = rowObj.transform.Find("BuyButton")?.GetComponent<Button>();
+            Image rowBg = rowObj.GetComponent<Image>();
+
+            if (iconImg != null && iconSprite != null)
+            {
+                iconImg.sprite = iconSprite;
+                iconImg.preserveAspect = true;
+                iconImg.color = Color.white;
+            }
+            if (nameTxt != null)
+            {
+                nameTxt.text = "TINH CHẤT CUỒNG NỘ";
+            }
+
+            return new ShopItemRow
+            {
+                itemType = itemType,
+                buyButton = buyBtn,
+                iconImage = iconImg,
+                nameText = nameTxt,
+                priceText = priceTxt,
+                ownedCountText = ownedTxt,
+                rowBackground = rowBg
+            };
+        }
+
+        private static void AppendShopRowToManager(ShopManager shopManager, ShopItemRow newRow)
+        {
+            if (shopManager == null || newRow == null) return;
+
+            FieldInfo rowsField = typeof(ShopManager).GetField("shopRows", NON_PUBLIC_INSTANCE);
+            FieldInfo boundField = typeof(ShopManager).GetField("rowsBound", NON_PUBLIC_INSTANCE);
+            MethodInfo bindMethod = typeof(ShopManager).GetMethod("BindRowButtons", NON_PUBLIC_INSTANCE);
+            if (rowsField == null) return;
+
+            ShopItemRow[] existing = rowsField.GetValue(shopManager) as ShopItemRow[];
             if (existing != null)
             {
-                rageBuyButton = existing.Find("BuyRageElixirButton")?.GetComponent<Button>();
-                rageEquipQButton = existing.Find("EquipRageQButton")?.GetComponent<Button>();
-                rageEquipEButton = existing.Find("EquipRageEButton")?.GetComponent<Button>();
-                rageInfoText = existing.Find("RageInfoText")?.GetComponent<TMP_Text>();
-                rageStatusText = existing.Find("RageStatusText")?.GetComponent<TMP_Text>();
-            }
-            else
-            {
-                GameObject bar = new GameObject("RuntimeRageElixirShopBar", typeof(RectTransform), typeof(Image));
-                bar.transform.SetParent(shopTransform, false);
-
-                RectTransform barRt = bar.GetComponent<RectTransform>();
-                barRt.anchorMin = new Vector2(0.5f, 0f);
-                barRt.anchorMax = new Vector2(0.5f, 0f);
-                barRt.pivot = new Vector2(0.5f, 0f);
-                barRt.anchoredPosition = new Vector2(0f, 26f);
-                barRt.sizeDelta = new Vector2(920f, 64f);
-
-                Image barImg = bar.GetComponent<Image>();
-                Sprite cardSp = GlassHudTheme.LoadSprite("ModalCard_DarkGlass_Cyan.png");
-                if (cardSp != null)
+                for (int i = 0; i < existing.Length; i++)
                 {
-                    GlassHudTheme.ApplySlicedSprite(barImg, cardSp, 920f, 64f, new Color(0.82f, 0.90f, 1f, 0.95f));
+                    if (existing[i] != null && existing[i].itemType == newRow.itemType)
+                    {
+                        existing[i] = newRow;
+                        if (boundField != null) boundField.SetValue(shopManager, false);
+                        bindMethod?.Invoke(shopManager, null);
+                        return;
+                    }
                 }
-                else
+            }
+
+            int oldLen = existing != null ? existing.Length : 0;
+            ShopItemRow[] expanded = new ShopItemRow[oldLen + 1];
+            if (existing != null && oldLen > 0)
+            {
+                Array.Copy(existing, expanded, oldLen);
+            }
+            expanded[oldLen] = newRow;
+
+            rowsField.SetValue(shopManager, expanded);
+            if (boundField != null) boundField.SetValue(shopManager, false);
+            bindMethod?.Invoke(shopManager, null);
+        }
+
+        private static Scrollbar CreateVerticalScrollbar(Transform shopPanelTransform, int siblingIndex)
+        {
+            Transform existing = shopPanelTransform.Find("ShopVerticalScrollbar");
+            if (existing != null && existing.TryGetComponent(out Scrollbar existingBar))
+            {
+                return existingBar;
+            }
+
+            GameObject barObj = new GameObject("ShopVerticalScrollbar", typeof(RectTransform), typeof(Image), typeof(Scrollbar));
+            barObj.transform.SetParent(shopPanelTransform, false);
+            barObj.transform.SetSiblingIndex(Mathf.Clamp(siblingIndex, 0, shopPanelTransform.childCount - 1));
+
+            RectTransform barRt = barObj.GetComponent<RectTransform>();
+            barRt.anchorMin = new Vector2(0.5f, 0.5f);
+            barRt.anchorMax = new Vector2(0.5f, 0.5f);
+            barRt.pivot = new Vector2(0.5f, 0.5f);
+            barRt.anchoredPosition = new Vector2(746f, -32f);
+            barRt.sizeDelta = new Vector2(16f, 548f);
+
+            Image trackImg = barObj.GetComponent<Image>();
+            trackImg.color = new Color(0.08f, 0.14f, 0.24f, 0.72f);
+            trackImg.raycastTarget = true;
+
+            GameObject slidingArea = new GameObject("SlidingArea", typeof(RectTransform));
+            slidingArea.transform.SetParent(barObj.transform, false);
+            RectTransform areaRt = slidingArea.GetComponent<RectTransform>();
+            areaRt.anchorMin = Vector2.zero;
+            areaRt.anchorMax = Vector2.one;
+            areaRt.offsetMin = new Vector2(2f, 4f);
+            areaRt.offsetMax = new Vector2(-2f, -4f);
+
+            GameObject handleObj = new GameObject("Handle", typeof(RectTransform), typeof(Image));
+            handleObj.transform.SetParent(slidingArea.transform, false);
+            RectTransform handleRt = handleObj.GetComponent<RectTransform>();
+            handleRt.anchorMin = Vector2.zero;
+            handleRt.anchorMax = Vector2.one;
+            handleRt.offsetMin = Vector2.zero;
+            handleRt.offsetMax = Vector2.zero;
+
+            Image handleImg = handleObj.GetComponent<Image>();
+            handleImg.color = new Color(0.32f, 0.78f, 1f, 0.92f);
+            handleImg.raycastTarget = true;
+
+            Scrollbar scrollbar = barObj.GetComponent<Scrollbar>();
+            scrollbar.direction = Scrollbar.Direction.BottomToTop;
+            scrollbar.handleRect = handleRt;
+            scrollbar.targetGraphic = handleImg;
+            scrollbar.size = 0.72f;
+            scrollbar.value = 1f;
+            return scrollbar;
+        }
+
+        private static void AttachScrollForwarders(Transform contentRoot, ScrollRect targetScrollRect)
+        {
+            if (contentRoot == null || targetScrollRect == null) return;
+
+            for (int i = 0; i < contentRoot.childCount; i++)
+            {
+                Transform row = contentRoot.GetChild(i);
+                if (row == null) continue;
+
+                ScrollEventForwarder rowForwarder = row.GetComponent<ScrollEventForwarder>();
+                if (rowForwarder == null) rowForwarder = row.gameObject.AddComponent<ScrollEventForwarder>();
+                rowForwarder.Initialize(targetScrollRect);
+
+                Button[] buttons = row.GetComponentsInChildren<Button>(true);
+                for (int b = 0; b < buttons.Length; b++)
                 {
-                    barImg.color = new Color(0.06f, 0.11f, 0.20f, 0.92f);
+                    if (buttons[b] == null) continue;
+                    ScrollEventForwarder btnForwarder = buttons[b].GetComponent<ScrollEventForwarder>();
+                    if (btnForwarder == null) btnForwarder = buttons[b].gameObject.AddComponent<ScrollEventForwarder>();
+                    btnForwarder.Initialize(targetScrollRect);
                 }
-                barImg.raycastTarget = true;
-
-                rageInfoText = CreatePositionedLabel(
-                    bar.transform,
-                    "RageInfoText",
-                    "Vật phẩm #4: Tinh Chất Cuồng Nộ (+5 Nộ & +3 Nộ/s trong 20s)",
-                    new Vector2(-215f, 10f),
-                    new Vector2(460f, 26f),
-                    17f,
-                    GlassHudTheme.SciFiGoldPrimary,
-                    TextAlignmentOptions.Left);
-
-                rageStatusText = CreatePositionedLabel(
-                    bar.transform,
-                    "RageStatusText",
-                    string.Empty,
-                    new Vector2(-215f, -14f),
-                    new Vector2(460f, 22f),
-                    15f,
-                    new Color(0.76f, 0.95f, 1f, 0.95f),
-                    TextAlignmentOptions.Left);
-
-                rageBuyButton = CreateBarActionButton(
-                    bar.transform,
-                    "BuyRageElixirButton",
-                    "MUA",
-                    new Vector2(130f, 0f),
-                    new Vector2(140f, 42f),
-                    new Color(0.14f, 0.56f, 0.34f, 1f));
-
-                rageEquipQButton = CreateBarActionButton(
-                    bar.transform,
-                    "EquipRageQButton",
-                    "GẮN Q",
-                    new Vector2(270f, 0f),
-                    new Vector2(110f, 42f),
-                    new Color(0.18f, 0.42f, 0.72f, 1f));
-
-                rageEquipEButton = CreateBarActionButton(
-                    bar.transform,
-                    "EquipRageEButton",
-                    "GẮN E",
-                    new Vector2(390f, 0f),
-                    new Vector2(110f, 42f),
-                    new Color(0.42f, 0.30f, 0.72f, 1f));
-            }
-
-            if (rageBuyButton != null)
-            {
-                rageBuyButton.onClick.RemoveListener(HandleBuyRageElixirClicked);
-                rageBuyButton.onClick.AddListener(HandleBuyRageElixirClicked);
-            }
-            if (rageEquipQButton != null)
-            {
-                rageEquipQButton.onClick.RemoveListener(HandleEquipRageQClicked);
-                rageEquipQButton.onClick.AddListener(HandleEquipRageQClicked);
-            }
-            if (rageEquipEButton != null)
-            {
-                rageEquipEButton.onClick.RemoveListener(HandleEquipRageEClicked);
-                rageEquipEButton.onClick.AddListener(HandleEquipRageEClicked);
             }
         }
 
-        private void SubscribeEconomyEvents()
+        private Sprite ResolveRageElixirIcon()
         {
-            if (InventoryManager.HasInstance)
-            {
-                InventoryManager.Instance.OnInventoryChanged -= HandleEconomyChanged;
-                InventoryManager.Instance.OnInventoryChanged += HandleEconomyChanged;
-            }
-            if (CurrencyManager.HasInstance)
-            {
-                CurrencyManager.Instance.OnCoinsChanged -= HandleCoinsChanged;
-                CurrencyManager.Instance.OnCoinsChanged += HandleCoinsChanged;
-            }
+            Sprite fromResources = Resources.Load<Sprite>(RAGE_ELIXIR_ICON_RESOURCE);
+            if (fromResources != null) return fromResources;
+
+            string diskPath = Path.Combine(Application.dataPath, "Resources", "Items", "Sprites", "Icon_RageElixir.png");
+            return MenuSpriteLoaderHelper.TryCreateSpriteFromDisk(diskPath, Vector4.zero, runtimeLoadedAssets);
         }
 
         private void UnsubscribeRuntimeBindings()
         {
-            if (highScoreButton != null) highScoreButton.onClick.RemoveListener(HandleOpenHighScoreClicked);
-            if (rageBuyButton != null) rageBuyButton.onClick.RemoveListener(HandleBuyRageElixirClicked);
-            if (rageEquipQButton != null) rageEquipQButton.onClick.RemoveListener(HandleEquipRageQClicked);
-            if (rageEquipEButton != null) rageEquipEButton.onClick.RemoveListener(HandleEquipRageEClicked);
-
-            if (InventoryManager.HasInstance)
+            if (highScoreButton != null)
             {
-                InventoryManager.Instance.OnInventoryChanged -= HandleEconomyChanged;
+                highScoreButton.onClick.RemoveListener(HandleOpenHighScoreClicked);
             }
-            if (CurrencyManager.HasInstance)
-            {
-                CurrencyManager.Instance.OnCoinsChanged -= HandleCoinsChanged;
-            }
-
             highScoreButton = null;
-            rageBuyButton = null;
-            rageEquipQButton = null;
-            rageEquipEButton = null;
-            rageInfoText = null;
-            rageStatusText = null;
+            shopScrollRect = null;
+        }
+
+        private void CleanupRuntimeAssets()
+        {
+            for (int i = 0; i < runtimeLoadedAssets.Count; i++)
+            {
+                if (runtimeLoadedAssets[i] != null)
+                {
+                    Destroy(runtimeLoadedAssets[i]);
+                }
+            }
+            runtimeLoadedAssets.Clear();
         }
 
         private void HandleOpenHighScoreClicked()
@@ -308,71 +507,6 @@ namespace StickmanBeatEmUp.UI
             Canvas rootCanvas = highScoreButton != null ? highScoreButton.GetComponentInParent<Canvas>() : null;
             if (rootCanvas == null) rootCanvas = FindAnyObjectByType<Canvas>();
             HighScoreModalUI.ShowOnCanvas(rootCanvas);
-        }
-
-        private void HandleBuyRageElixirClicked()
-        {
-            ShopManager shop = ShopManager.Instance != null ? ShopManager.Instance : FindAnyObjectByType<ShopManager>();
-            if (shop != null)
-            {
-                shop.TryPurchaseItem(ConsumableItemType.RageElixir, out _);
-            }
-            RefreshRageElixirShopBar();
-        }
-
-        private void HandleEquipRageQClicked()
-        {
-            ShopManager shop = ShopManager.Instance != null ? ShopManager.Instance : FindAnyObjectByType<ShopManager>();
-            if (shop != null)
-            {
-                shop.EquipSlotQ(ConsumableItemType.RageElixir);
-            }
-            RefreshRageElixirShopBar();
-        }
-
-        private void HandleEquipRageEClicked()
-        {
-            ShopManager shop = ShopManager.Instance != null ? ShopManager.Instance : FindAnyObjectByType<ShopManager>();
-            if (shop != null)
-            {
-                shop.EquipSlotE(ConsumableItemType.RageElixir);
-            }
-            RefreshRageElixirShopBar();
-        }
-
-        private void HandleEconomyChanged()
-        {
-            RefreshRageElixirShopBar();
-        }
-
-        private void HandleCoinsChanged(int _)
-        {
-            RefreshRageElixirShopBar();
-        }
-
-        private void RefreshRageElixirShopBar()
-        {
-            if (rageInfoText == null && rageStatusText == null) return;
-
-            InventoryManager inv = InventoryManager.Instance;
-            ConsumableItemSO data = inv != null ? inv.GetItemData(ConsumableItemType.RageElixir) : null;
-            string itemName = data != null && !string.IsNullOrWhiteSpace(data.itemName)
-                ? data.itemName
-                : "Tinh Chất Cuồng Nộ";
-            int price = data != null ? Mathf.Max(0, data.price) : 55;
-            int owned = inv != null ? inv.GetOwnedCount(ConsumableItemType.RageElixir) : 0;
-            bool onQ = inv != null && inv.GetEquippedItem(InventoryManager.SLOT_Q) == ConsumableItemType.RageElixir;
-            bool onE = inv != null && inv.GetEquippedItem(InventoryManager.SLOT_E) == ConsumableItemType.RageElixir;
-
-            if (rageInfoText != null)
-            {
-                rageInfoText.text = $"{itemName}  —  Giá: {price} Xu  |  Sở hữu: {owned}";
-            }
-            if (rageStatusText != null)
-            {
-                string equipState = onQ && onE ? "Đang gắn: Q & E" : (onQ ? "Đang gắn: Ô Q" : (onE ? "Đang gắn: Ô E" : "Chưa gắn ô Q/E"));
-                rageStatusText.text = $"+5 Nộ tức thì & +3 Nộ/s (20s)  |  {equipState}";
-            }
         }
 
         private static T ReadPrivateField<T>(object target, string fieldName) where T : class
@@ -398,71 +532,6 @@ namespace StickmanBeatEmUp.UI
             tmp.raycastTarget = false;
             GlassHudTheme.StyleTmpText(tmp, fontSize, color, true, true);
             return tmp;
-        }
-
-        private static TMP_Text CreatePositionedLabel(
-            Transform parent,
-            string objName,
-            string text,
-            Vector2 pos,
-            Vector2 size,
-            float fontSize,
-            Color color,
-            TextAlignmentOptions align)
-        {
-            GameObject go = new GameObject(objName, typeof(RectTransform), typeof(TextMeshProUGUI));
-            go.transform.SetParent(parent, false);
-            RectTransform rt = go.GetComponent<RectTransform>();
-            rt.anchorMin = new Vector2(0.5f, 0.5f);
-            rt.anchorMax = new Vector2(0.5f, 0.5f);
-            rt.pivot = new Vector2(0.5f, 0.5f);
-            rt.anchoredPosition = pos;
-            rt.sizeDelta = size;
-
-            TMP_Text tmp = go.GetComponent<TextMeshProUGUI>();
-            tmp.text = text;
-            tmp.alignment = align;
-            tmp.raycastTarget = false;
-            GlassHudTheme.StyleTmpText(tmp, fontSize, color, true, true);
-            return tmp;
-        }
-
-        private static Button CreateBarActionButton(
-            Transform parent,
-            string objName,
-            string label,
-            Vector2 pos,
-            Vector2 size,
-            Color tintColor)
-        {
-            GameObject go = new GameObject(objName, typeof(RectTransform), typeof(Image), typeof(Button));
-            go.transform.SetParent(parent, false);
-
-            RectTransform rt = go.GetComponent<RectTransform>();
-            rt.anchorMin = new Vector2(0.5f, 0.5f);
-            rt.anchorMax = new Vector2(0.5f, 0.5f);
-            rt.pivot = new Vector2(0.5f, 0.5f);
-            rt.anchoredPosition = pos;
-            rt.sizeDelta = size;
-
-            Image img = go.GetComponent<Image>();
-            Sprite pill = GlassHudTheme.LoadSprite("PillBtn_GlassNeutral.png");
-            if (pill != null)
-            {
-                GlassHudTheme.ApplySlicedSprite(img, pill, size.x, size.y, tintColor);
-            }
-            else
-            {
-                img.color = tintColor;
-            }
-            img.raycastTarget = true;
-
-            Button btn = go.GetComponent<Button>();
-            btn.targetGraphic = img;
-            btn.navigation = new Navigation { mode = Navigation.Mode.None };
-
-            CreateCenteredLabel(go.transform, "Label", label, 17f, Color.white);
-            return btn;
         }
     }
 }
