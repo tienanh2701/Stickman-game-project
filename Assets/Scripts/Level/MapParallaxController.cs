@@ -181,10 +181,35 @@ namespace StickmanBeatEmUp.Level
             _nearSR = GetOrAddTiledSR("Parallax_Near", ORDER_NEAR);
             _mistSR = GetOrAddTiledSR("Parallax_Mist", ORDER_MIST);
 
-            LoadAndSizeTiledSprite(_farSR,  world, "Far",  FAR_HEIGHTS[world]);
-            LoadAndSizeTiledSprite(_midSR,  world, "Mid",  MID_HEIGHTS[world]);
-            LoadAndSizeTiledSprite(_nearSR, world, "Near", NEAR_HEIGHTS[world]);
-            LoadAndSizeTiledSprite(_mistSR, world, "Mist", MIST_HEIGHTS[world]);
+            float farNativeH = FAR_HEIGHTS[world];
+            float farScale   = ComputeFarSkyScale(farNativeH);
+            LoadAndSizeTiledSprite(_farSR,  world, "Far",  farNativeH, farScale);
+            LoadAndSizeTiledSprite(_midSR,  world, "Mid",  MID_HEIGHTS[world],  1f);
+            LoadAndSizeTiledSprite(_nearSR, world, "Near", NEAR_HEIGHTS[world], 1f);
+            LoadAndSizeTiledSprite(_mistSR, world, "Mist", MIST_HEIGHTS[world], 1f);
+        }
+
+        private float ComputeFarSkyScale(float nativeHeight)
+        {
+            float safeNative = (nativeHeight > 0.01f) ? nativeHeight : 5.12f;
+            float camOrtho = 5.4f;
+            float camTopY  = 4.5f;
+            if (_camTransform != null)
+            {
+                Camera cam = _camTransform.GetComponent<Camera>();
+                if (cam != null && cam.orthographic && cam.orthographicSize > 0.1f)
+                {
+                    camOrtho = cam.orthographicSize;
+                }
+                camTopY = Mathf.Max(camTopY, _camTransform.position.y + camOrtho + 3.0f);
+            }
+            else
+            {
+                camTopY = 2.5f + camOrtho + 3.0f;
+            }
+
+            float requiredWorldHeight = Mathf.Max(11.5f, camTopY - GROUND_Y);
+            return Mathf.Max(2.25f, requiredWorldHeight / safeNative);
         }
 
         private SpriteRenderer GetOrAddTiledSR(string childName, int sortOrder)
@@ -203,19 +228,21 @@ namespace StickmanBeatEmUp.Level
             return sr;
         }
 
-        private void LoadAndSizeTiledSprite(SpriteRenderer sr, int world, string layerName, float worldHeight)
+        private void LoadAndSizeTiledSprite(SpriteRenderer sr, int world, string layerName, float worldHeight, float uniformScale = 1f)
         {
             Sprite spr = LoadSprite(world, layerName, isTiled: true);
             if (spr != null) sr.sprite = spr;
 
-            // Size to cover full arena width + margin; height from sprite native size
+            // Keep native height in Tiled size (avoid vertical repetition) and scale uniformly when needed (e.g. opaque Far sky)
             float h = (worldHeight > 0.01f) ? worldHeight : 5f;
-            sr.size = new Vector2(TILED_WIDTH, h);
+            float s = (uniformScale > 0.01f) ? uniformScale : 1f;
+            sr.transform.localScale = new Vector3(s, s, 1f);
+            sr.size = new Vector2(TILED_WIDTH / s, h);
 
             // Anchor: bottom of sprite sits on GROUND_Y
             Vector3 pos = sr.transform.position;
             pos.x = ARENA_CENTER_X;
-            pos.y = GROUND_Y + h * 0.5f;
+            pos.y = GROUND_Y + (h * s) * 0.5f;
             sr.transform.position = pos;
         }
 
