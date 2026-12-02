@@ -23,6 +23,7 @@ namespace StickmanBeatEmUp.UI
     {
         private const string MAIN_MENU_SCENE_NAME = "MainMenu";
         private const string RAGE_ELIXIR_ICON_RESOURCE = "Items/Sprites/Icon_RageElixir";
+        private const string RAGE_ELIXIR_VFX_RESOURCE_PREFIX = "Items/Sprites/VFX_RageElixir_";
         private const BindingFlags NON_PUBLIC_INSTANCE = BindingFlags.Instance | BindingFlags.NonPublic;
 
         private static MainMenuHighScoreAndShopBootstrap instance;
@@ -179,15 +180,23 @@ namespace StickmanBeatEmUp.UI
             Transform rowsContainer = shopPanel.transform.Find("ShopRowsContainer");
             if (rowsContainer == null) return;
 
-            // Đảm bảo RageElixirSO có icon mới từ Resources/Items/Sprites/Icon_RageElixir.png
+            // Đảm bảo RageElixirSO có đầy đủ icon & 4 frame VFX riêng từ Resources/Items/Sprites/
             Sprite rageIcon = ResolveRageElixirIcon();
+            Sprite[] rageVfxFrames = ResolveRageElixirVfxFrames();
             InventoryManager inv = InventoryManager.Instance;
-            if (inv != null && rageIcon != null)
+            if (inv != null)
             {
                 ConsumableItemSO rageData = inv.GetItemData(ConsumableItemType.RageElixir);
                 if (rageData != null)
                 {
-                    rageData.icon = rageIcon;
+                    if (rageIcon != null)
+                    {
+                        rageData.icon = rageIcon;
+                    }
+                    if (rageVfxFrames != null && rageVfxFrames.Length == 4)
+                    {
+                        rageData.vfxFrames = rageVfxFrames;
+                    }
                 }
             }
 
@@ -276,14 +285,20 @@ namespace StickmanBeatEmUp.UI
                 EnsureRowLayoutElement(existingRows[i].gameObject);
             }
 
-            // 4. Nhân bản dòng mẫu tạo dòng thứ 4 chuẩn: ShopRow_RageElixir
+            // 4. Nhân bản dòng mẫu tạo dòng thứ 4 chuẩn: ShopRow_RageElixir (gán đủ toàn bộ 12 trường kể cả Q/E & highlight)
             if (contentObj.transform.Find("ShopRow_RageElixir") == null && templateRow != null)
             {
+                ShopItemRow templateDescriptor = FindTemplateRowDescriptor(shopManager, templateRow);
                 GameObject rageRowObj = Instantiate(templateRow.gameObject, contentObj.transform, false);
                 rageRowObj.name = "ShopRow_RageElixir";
                 EnsureRowLayoutElement(rageRowObj);
 
-                ShopItemRow rageRow = BuildShopRowDescriptor(rageRowObj, ConsumableItemType.RageElixir, rageIcon);
+                ShopItemRow rageRow = BuildShopRowDescriptor(
+                    rageRowObj,
+                    templateRow,
+                    templateDescriptor,
+                    ConsumableItemType.RageElixir,
+                    rageIcon);
                 AppendShopRowToManager(shopManager, rageRow);
             }
 
@@ -326,13 +341,67 @@ namespace StickmanBeatEmUp.UI
             le.minHeight = 168f;
         }
 
-        private static ShopItemRow BuildShopRowDescriptor(GameObject rowObj, ConsumableItemType itemType, Sprite iconSprite)
+        private static ShopItemRow FindTemplateRowDescriptor(ShopManager shopManager, Transform templateRow)
         {
-            Image iconImg = rowObj.transform.Find("IconFrame/ItemIcon")?.GetComponent<Image>();
-            Text nameTxt = rowObj.transform.Find("NameText")?.GetComponent<Text>();
-            Text priceTxt = rowObj.transform.Find("PriceText")?.GetComponent<Text>();
-            Text ownedTxt = rowObj.transform.Find("OwnedText")?.GetComponent<Text>();
-            Button buyBtn = rowObj.transform.Find("BuyButton")?.GetComponent<Button>();
+            if (shopManager == null || templateRow == null) return null;
+
+            FieldInfo rowsField = typeof(ShopManager).GetField("shopRows", NON_PUBLIC_INSTANCE);
+            ShopItemRow[] rows = rowsField != null ? rowsField.GetValue(shopManager) as ShopItemRow[] : null;
+            if (rows == null || rows.Length == 0) return null;
+
+            for (int i = 0; i < rows.Length; i++)
+            {
+                ShopItemRow r = rows[i];
+                if (r == null) continue;
+                Transform owner = r.rowBackground != null
+                    ? r.rowBackground.transform
+                    : (r.buyButton != null ? r.buyButton.transform.parent : null);
+                if (owner == templateRow)
+                {
+                    return r;
+                }
+            }
+
+            return rows[rows.Length - 1];
+        }
+
+        private static ShopItemRow BuildShopRowDescriptor(
+            GameObject rowObj,
+            Transform templateRow,
+            ShopItemRow templateDescriptor,
+            ConsumableItemType itemType,
+            Sprite iconSprite)
+        {
+            Transform rowTf = rowObj.transform;
+
+            Image iconImg = ResolveClonedComponent(templateRow, templateDescriptor?.iconImage, rowTf)
+                ?? rowTf.Find("IconFrame/ItemIcon")?.GetComponent<Image>();
+            Text nameTxt = ResolveClonedComponent(templateRow, templateDescriptor?.nameText, rowTf)
+                ?? rowTf.Find("NameText")?.GetComponent<Text>();
+            Text priceTxt = ResolveClonedComponent(templateRow, templateDescriptor?.priceText, rowTf)
+                ?? rowTf.Find("PriceText")?.GetComponent<Text>();
+            Text ownedTxt = ResolveClonedComponent(templateRow, templateDescriptor?.ownedCountText, rowTf)
+                ?? rowTf.Find("OwnedText")?.GetComponent<Text>();
+            Button buyBtn = ResolveClonedComponent(templateRow, templateDescriptor?.buyButton, rowTf)
+                ?? rowTf.Find("BuyButton")?.GetComponent<Button>();
+
+            Button equipQBtn = ResolveClonedComponent(templateRow, templateDescriptor?.equipSlotQButton, rowTf)
+                ?? FindChildComponentByNames<Button>(rowTf, "EquipSlotQButton", "EquipQButton", "SlotQButton");
+            Button equipEBtn = ResolveClonedComponent(templateRow, templateDescriptor?.equipSlotEButton, rowTf)
+                ?? FindChildComponentByNames<Button>(rowTf, "EquipSlotEButton", "EquipEButton", "SlotEButton");
+
+            Text slotQTxt = ResolveClonedComponent(templateRow, templateDescriptor?.slotQButtonText, rowTf)
+                ?? (equipQBtn != null ? equipQBtn.GetComponentInChildren<Text>(true) : null)
+                ?? FindChildComponentByNames<Text>(rowTf, "SlotQButtonText", "EquipQText");
+            Text slotETxt = ResolveClonedComponent(templateRow, templateDescriptor?.slotEButtonText, rowTf)
+                ?? (equipEBtn != null ? equipEBtn.GetComponentInChildren<Text>(true) : null)
+                ?? FindChildComponentByNames<Text>(rowTf, "SlotEButtonText", "EquipEText");
+
+            GameObject eqQHighlight = ResolveClonedGameObject(templateRow, templateDescriptor?.equippedQHighlight, rowTf)
+                ?? FindChildGameObjectByNames(rowTf, "EquippedQHighlight", "SlotQHighlight", "HighlightQ");
+            GameObject eqEHighlight = ResolveClonedGameObject(templateRow, templateDescriptor?.equippedEHighlight, rowTf)
+                ?? FindChildGameObjectByNames(rowTf, "EquippedEHighlight", "SlotEHighlight", "HighlightE");
+
             Image rowBg = rowObj.GetComponent<Image>();
 
             if (iconImg != null && iconSprite != null)
@@ -350,12 +419,79 @@ namespace StickmanBeatEmUp.UI
             {
                 itemType = itemType,
                 buyButton = buyBtn,
+                equipSlotQButton = equipQBtn,
+                equipSlotEButton = equipEBtn,
                 iconImage = iconImg,
                 nameText = nameTxt,
                 priceText = priceTxt,
                 ownedCountText = ownedTxt,
+                slotQButtonText = slotQTxt,
+                slotEButtonText = slotETxt,
+                equippedQHighlight = eqQHighlight,
+                equippedEHighlight = eqEHighlight,
                 rowBackground = rowBg
             };
+        }
+
+        private static T ResolveClonedComponent<T>(Transform templateRoot, T templateComponent, Transform clonedRoot) where T : Component
+        {
+            if (templateRoot == null || templateComponent == null || clonedRoot == null) return null;
+            Transform mapped = ResolveClonedTransform(templateRoot, templateComponent.transform, clonedRoot);
+            return mapped != null ? mapped.GetComponent<T>() : null;
+        }
+
+        private static GameObject ResolveClonedGameObject(Transform templateRoot, GameObject templateObj, Transform clonedRoot)
+        {
+            if (templateRoot == null || templateObj == null || clonedRoot == null) return null;
+            Transform mapped = ResolveClonedTransform(templateRoot, templateObj.transform, clonedRoot);
+            return mapped != null ? mapped.gameObject : null;
+        }
+
+        private static Transform ResolveClonedTransform(Transform templateRoot, Transform templateTarget, Transform clonedRoot)
+        {
+            if (templateRoot == null || templateTarget == null || clonedRoot == null) return null;
+            if (templateTarget == templateRoot) return clonedRoot;
+
+            List<string> segments = new List<string>(4);
+            Transform cursor = templateTarget;
+            while (cursor != null && cursor != templateRoot)
+            {
+                segments.Add(cursor.name);
+                cursor = cursor.parent;
+            }
+            if (cursor != templateRoot) return null;
+
+            Transform current = clonedRoot;
+            for (int i = segments.Count - 1; i >= 0; i--)
+            {
+                current = current.Find(segments[i]);
+                if (current == null) return null;
+            }
+            return current;
+        }
+
+        private static T FindChildComponentByNames<T>(Transform root, params string[] names) where T : Component
+        {
+            GameObject go = FindChildGameObjectByNames(root, names);
+            return go != null ? go.GetComponent<T>() : null;
+        }
+
+        private static GameObject FindChildGameObjectByNames(Transform root, params string[] names)
+        {
+            if (root == null || names == null || names.Length == 0) return null;
+            Transform[] all = root.GetComponentsInChildren<Transform>(true);
+            for (int n = 0; n < names.Length; n++)
+            {
+                string expected = names[n];
+                for (int i = 0; i < all.Length; i++)
+                {
+                    if (all[i] != null && string.Equals(all[i].name, expected, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return all[i].gameObject;
+                    }
+                }
+            }
+            return null;
         }
 
         private static void AppendShopRowToManager(ShopManager shopManager, ShopItemRow newRow)
@@ -478,6 +614,26 @@ namespace StickmanBeatEmUp.UI
 
             string diskPath = Path.Combine(Application.dataPath, "Resources", "Items", "Sprites", "Icon_RageElixir.png");
             return MenuSpriteLoaderHelper.TryCreateSpriteFromDisk(diskPath, Vector4.zero, runtimeLoadedAssets);
+        }
+
+        private Sprite[] ResolveRageElixirVfxFrames()
+        {
+            Sprite[] frames = new Sprite[4];
+            for (int i = 0; i < frames.Length; i++)
+            {
+                Sprite sp = Resources.Load<Sprite>(RAGE_ELIXIR_VFX_RESOURCE_PREFIX + i);
+                if (sp == null)
+                {
+                    string diskPath = Path.Combine(Application.dataPath, "Resources", "Items", "Sprites", $"VFX_RageElixir_{i}.png");
+                    sp = MenuSpriteLoaderHelper.TryCreateSpriteFromDisk(diskPath, Vector4.zero, runtimeLoadedAssets);
+                }
+                if (sp == null)
+                {
+                    return null;
+                }
+                frames[i] = sp;
+            }
+            return frames;
         }
 
         private void UnsubscribeRuntimeBindings()

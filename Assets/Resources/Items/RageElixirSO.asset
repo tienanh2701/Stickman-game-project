@@ -18,9 +18,10 @@ MonoBehaviour:
   price: 40
   icon: {fileID: 21300000, guid: 9a5e3c17b4d248f6a0e8c2f417d9b302, type: 3}
   vfxFrames:
-  - {fileID: 21300000, guid: a90b497609ecc5f42a213587c6f6fca6, type: 3}
-  - {fileID: 21300000, guid: 3aea5255efe1f4240965c2b62daf6f22, type: 3}
-  - {fileID: 21300000, guid: 8dcae88cdaaaa81479b20f676d193b5f, type: 3}
+  - {fileID: 21300000, guid: c1a4e820f3b649d1a7e5c3b901d8f401, type: 3}
+  - {fileID: 21300000, guid: c1a4e820f3b649d1a7e5c3b901d8f402, type: 3}
+  - {fileID: 21300000, guid: c1a4e820f3b649d1a7e5c3b901d8f403, type: 3}
+  - {fileID: 21300000, guid: c1a4e820f3b649d1a7e5c3b901d8f404, type: 3}
   vfxFps: 8
   healAmount: 0
   instantRageAmount: 5
