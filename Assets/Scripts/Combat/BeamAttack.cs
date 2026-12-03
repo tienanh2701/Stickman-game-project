@@ -36,6 +36,7 @@ namespace StickmanBeatEmUp.Combat
 
         [Header("Visual")]
         [SerializeField] private LineRenderer lineRenderer;
+        [SerializeField] private Sprite[] skillVfxSprites;
 
         private BoxCollider2D boxCol;
         private DamageData damageData;
@@ -174,7 +175,9 @@ namespace StickmanBeatEmUp.Combat
             nextActiveTickElapsed = 0f;
             alreadyHitTargets.Clear();
 
-            activeVfxSprites = GetSkillSprites(style);
+            activeVfxSprites = HasValidSerializedSkillSprites()
+                ? skillVfxSprites
+                : GetSkillSprites(style);
             if (activeVfxSprites != null && activeVfxSprites.Length == SkillFrameCount)
             {
                 EnsureVfxRenderers();
@@ -562,6 +565,24 @@ namespace StickmanBeatEmUp.Combat
             sr.sortingLayerID = sortingLayerId;
             sr.sortingOrder = sortingOrder;
             return sr;
+        }
+
+        private bool HasValidSerializedSkillSprites()
+        {
+            if (skillVfxSprites == null || skillVfxSprites.Length != SkillFrameCount)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < SkillFrameCount; i++)
+            {
+                if (skillVfxSprites[i] == null)
+                {
+                    return false;
+                }
+            }
+
+            return true;
         }
 
         private static Sprite[] GetSkillSprites(BeamVisualStyle style)
