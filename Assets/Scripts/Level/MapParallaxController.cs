@@ -234,19 +234,15 @@ namespace StickmanBeatEmUp.Level
 
             if (spr == null)
             {
-                string fullPath = Path.Combine(Application.dataPath, "Sprites", "Maps", "Layers", fileName);
-                if (File.Exists(fullPath))
+                Texture2D tex = LoadMapLayerTextureFromDisk(
+                    fileName,
+                    isTiled ? TextureWrapMode.Repeat : TextureWrapMode.Clamp);
+                if (tex != null)
                 {
-                    byte[] bytes = File.ReadAllBytes(fullPath);
-                    Texture2D tex = new Texture2D(2, 2, TextureFormat.RGBA32, false);
-                    tex.wrapMode = isTiled ? TextureWrapMode.Repeat : TextureWrapMode.Clamp;
-                    if (tex.LoadImage(bytes))
-                    {
-                        spr = Sprite.Create(tex,
-                            new Rect(0, 0, tex.width, tex.height),
-                            new Vector2(0.5f, 0.5f), 100f,
-                            0, SpriteMeshType.FullRect);
-                    }
+                    spr = Sprite.Create(tex,
+                        new Rect(0, 0, tex.width, tex.height),
+                        new Vector2(0.5f, 0.5f), 100f,
+                        0, SpriteMeshType.FullRect);
                 }
             }
 
@@ -254,6 +250,34 @@ namespace StickmanBeatEmUp.Level
                 spr = GetProceduralSprite(world, isTiled);
 
             return spr;
+        }
+
+        private static Texture2D LoadMapLayerTextureFromDisk(string fileName, TextureWrapMode wrapMode)
+        {
+            string[] candidates =
+            {
+                Path.Combine(Application.dataPath, "Sprites", "Maps", "Layers", fileName),
+                Path.Combine(Application.streamingAssetsPath, "Sprites", "Maps", "Layers", fileName)
+            };
+
+            for (int i = 0; i < candidates.Length; i++)
+            {
+                string fullPath = candidates[i];
+                if (string.IsNullOrEmpty(fullPath) || !File.Exists(fullPath)) continue;
+
+                byte[] bytes = File.ReadAllBytes(fullPath);
+                if (bytes == null || bytes.Length == 0) continue;
+
+                Texture2D tex = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+                tex.wrapMode = wrapMode;
+                if (tex.LoadImage(bytes))
+                {
+                    return tex;
+                }
+                Destroy(tex);
+            }
+
+            return null;
         }
 
         private static Sprite GetProceduralSprite(int world, bool isTiled)
@@ -334,19 +358,13 @@ namespace StickmanBeatEmUp.Level
 
             if (spr == null)
             {
-                string fullPath = Path.Combine(Application.dataPath, "Sprites", "Maps", "Layers", fileName);
-                if (File.Exists(fullPath))
+                Texture2D tex = LoadMapLayerTextureFromDisk(fileName, TextureWrapMode.Repeat);
+                if (tex != null)
                 {
-                    byte[] bytes = File.ReadAllBytes(fullPath);
-                    Texture2D tex = new Texture2D(2, 2, TextureFormat.RGBA32, false);
-                    tex.wrapMode = TextureWrapMode.Repeat;
-                    if (tex.LoadImage(bytes))
-                    {
-                        spr = Sprite.Create(tex,
-                            new Rect(0, 0, tex.width, tex.height),
-                            new Vector2(0.5f, 0.5f), 100f,
-                            0, SpriteMeshType.FullRect, Vector4.zero, true);
-                    }
+                    spr = Sprite.Create(tex,
+                        new Rect(0, 0, tex.width, tex.height),
+                        new Vector2(0.5f, 0.5f), 100f,
+                        0, SpriteMeshType.FullRect, Vector4.zero, true);
                 }
             }
             return spr;

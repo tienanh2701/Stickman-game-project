@@ -770,11 +770,17 @@ namespace StickmanBeatEmUp.UI
                     return resSprite;
                 }
 
-                string diskPath = Path.Combine(Application.dataPath, relPath.Replace('/', Path.DirectorySeparatorChar));
-                Sprite diskSprite = TryCreateSpriteFromDisk(diskPath, sliceBorder);
-                if (diskSprite != null)
+                string relOsPath = relPath.Replace('/', Path.DirectorySeparatorChar);
+                string[] baseDirs = { Application.dataPath, Application.streamingAssetsPath };
+                for (int b = 0; b < baseDirs.Length; b++)
                 {
-                    return diskSprite;
+                    if (string.IsNullOrEmpty(baseDirs[b])) continue;
+                    string diskPath = Path.Combine(baseDirs[b], relOsPath);
+                    Sprite diskSprite = TryCreateSpriteFromDisk(diskPath, sliceBorder);
+                    if (diskSprite != null)
+                    {
+                        return diskSprite;
+                    }
                 }
             }
 
