@@ -32,7 +32,11 @@ namespace StickmanBeatEmUp.Level
 
         private Vector3 velocity = Vector3.zero;
         private float shakeTimer;
+        private float shakeDuration;
         private float shakeMagnitude;
+        private const float GlobalShakeDamping = 0.42f;
+        private const float MaxShakeMagnitude = 0.18f;
+        private const float MaxShakeDuration = 0.38f;
         private bool useMapBoundsClamp = false;
         private float mapBoundsMinX = -22f;
         private float mapBoundsMaxX = 42f;
@@ -56,8 +60,12 @@ namespace StickmanBeatEmUp.Level
                 magnitude *= scale;
             }
 
-            shakeTimer = Mathf.Max(shakeTimer, duration);
-            shakeMagnitude = Mathf.Max(shakeMagnitude, magnitude);
+            float clampedDur = Mathf.Clamp(duration, 0.03f, MaxShakeDuration);
+            float dampedMag = Mathf.Min(magnitude * GlobalShakeDamping, MaxShakeMagnitude);
+
+            shakeTimer = Mathf.Max(shakeTimer, clampedDur);
+            shakeDuration = Mathf.Max(shakeDuration, shakeTimer);
+            shakeMagnitude = Mathf.Max(shakeMagnitude, dampedMag);
         }
 
         public void SetTarget(Transform newTarget)
@@ -122,9 +130,15 @@ namespace StickmanBeatEmUp.Level
             if (shakeTimer > 0f)
             {
                 shakeTimer -= Time.deltaTime;
-                Vector2 rand = Random.insideUnitCircle * shakeMagnitude;
+                float falloff = shakeDuration > 0.001f ? Mathf.Clamp01(shakeTimer / shakeDuration) : 0f;
+                float currentMag = shakeMagnitude * falloff * falloff;
+                Vector2 rand = Random.insideUnitCircle * currentMag;
                 smoothedPosition += new Vector3(rand.x, rand.y, 0f);
-                if (shakeTimer <= 0f) shakeMagnitude = 0f;
+                if (shakeTimer <= 0f)
+                {
+                    shakeMagnitude = 0f;
+                    shakeDuration = 0f;
+                }
             }
             transform.position = smoothedPosition;
         }

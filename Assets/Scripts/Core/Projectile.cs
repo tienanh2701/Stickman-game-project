@@ -197,6 +197,7 @@ namespace StickmanBeatEmUp.Core
 
             Vector2 startPos = transform.position;
             rb.position = startPos;
+            rb.gravityScale = isTitanBoulder ? 1.5f : 0f;
             rb.linearVelocity = moveDirection * speed;
             previousPosition = startPos;
             hasPreviousPosition = true;
@@ -262,7 +263,8 @@ namespace StickmanBeatEmUp.Core
         {
             if (isTitanBoulder && !hasExploded)
             {
-                if (transform.position.x <= -22f || transform.position.x >= 42f)
+                if (transform.position.x <= -22f || transform.position.x >= 42f ||
+                    transform.position.y <= StickmanBeatEmUp.Enemies.EnemyBase.GROUND_Y + 0.35f)
                 {
                     TriggerBoulderExplosion();
                 }

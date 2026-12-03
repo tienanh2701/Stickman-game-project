@@ -32,8 +32,8 @@ namespace StickmanBeatEmUp.Enemies
         private float rightArmCurrentAngle;
         private Coroutine empRoutine;
 
-        private static readonly Vector3 LeftShoulderAnchor = new Vector3(-0.35f, 0.18f, 0f);
-        private static readonly Vector3 RightShoulderAnchor = new Vector3(0.35f, 0.18f, 0f);
+        private static readonly Vector3 LeftShoulderAnchor = new Vector3(-0.45f, 1.15f, 0f);
+        private static readonly Vector3 RightShoulderAnchor = new Vector3(-0.16f, 1.22f, 0f);
 
         protected override int DeathAnimState => 4;
 

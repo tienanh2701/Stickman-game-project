@@ -64,6 +64,8 @@ namespace StickmanBeatEmUp.Level
         private int              _layerCount = 0;
 
         private SpriteRenderer   _farSR, _midSR, _nearSR, _mistSR;
+        private SpriteRenderer   _stageBgSR;
+        private bool             _useStageBackground;
         private SpriteRenderer   _groundOverlaySR;
         private ParticleSystem   _ps;
 
@@ -97,14 +99,43 @@ namespace StickmanBeatEmUp.Level
             // Always re-run so ground overlay picks up new bounds even on same world
             _currentWorld = world;
             _initialized  = false;
+            _stageBgSR    = backgroundRenderer;
+            _useStageBackground = (backgroundRenderer != null && level != null && level.backgroundSprite != null);
 
             EnsureCamera();
             EnsureChildRenderers(world);
+            if (_useStageBackground)
+            {
+                ConfigureStageBackground(backgroundRenderer, level.backgroundSprite);
+            }
             EnsureGroundOverlay(world, groundRenderer);
             EnsureParticleSystem(world);
             RebuildLayerArray(world);
 
             _initialized = true;
+        }
+
+        private void ConfigureStageBackground(SpriteRenderer bgSR, Sprite stageSprite)
+        {
+            if (bgSR == null || stageSprite == null) return;
+
+            bgSR.enabled = true;
+            bgSR.sprite = stageSprite;
+            bgSR.color = Color.white;
+            bgSR.sortingOrder = ORDER_FAR;
+
+            // Uniform scale (no stretching) sized to cover full camera height + gentle horizontal parallax pan
+            Vector2 nativeSize = stageSprite.bounds.size;
+            float targetHeight = 13.5f;
+            float scale = (nativeSize.y > 0.01f) ? (targetHeight / nativeSize.y) : 1f;
+            bgSR.transform.localScale = new Vector3(scale, scale, 1f);
+
+            // Align stage building horizon right along GROUND_Y (-2.5f) so buildings are never clipped in half
+            Vector3 pos = bgSR.transform.position;
+            pos.x = ARENA_CENTER_X;
+            pos.y = GROUND_Y + targetHeight * 0.38f;
+            pos.z = 10f;
+            bgSR.transform.position = pos;
         }
 
         // ------------------------------------------------------------------ //
@@ -180,6 +211,22 @@ namespace StickmanBeatEmUp.Level
             _midSR  = GetOrAddTiledSR("Parallax_Mid",  ORDER_MID);
             _nearSR = GetOrAddTiledSR("Parallax_Near", ORDER_NEAR);
             _mistSR = GetOrAddTiledSR("Parallax_Mist", ORDER_MIST);
+
+            if (_useStageBackground)
+            {
+                // Use full per-stage redrawn artwork instead of non-seamless tiled Mid/Near layers
+                _farSR.enabled  = false;
+                _midSR.enabled  = false;
+                _nearSR.enabled = false;
+                _mistSR.enabled = true;
+                LoadAndSizeTiledSprite(_mistSR, world, "Mist", MIST_HEIGHTS[world], 1f);
+                return;
+            }
+
+            _farSR.enabled  = true;
+            _midSR.enabled  = true;
+            _nearSR.enabled = true;
+            _mistSR.enabled = true;
 
             float farNativeH = FAR_HEIGHTS[world];
             float farScale   = ComputeFarSkyScale(farNativeH);
@@ -415,6 +462,14 @@ namespace StickmanBeatEmUp.Level
                 lay.driftSpeed = driftSpeed;
                 lay.driftPhase = driftPhase;
                 _layerCount++;
+            }
+
+            if (_useStageBackground && _stageBgSR != null)
+            {
+                // Gentle camera-follow parallax (0.78x) so the 3072x1152 stage map pans smoothly without exposing edges
+                AddLayer(_stageBgSR, 0.78f, 0.0f, 0.0f);
+                AddLayer(_mistSR, FACTOR_MIST, 0.18f, 0.6f);
+                return;
             }
 
             AddLayer(_farSR,  FACTOR_FAR,  0.12f, 0.0f);

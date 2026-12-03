@@ -265,7 +265,8 @@ namespace StickmanBeatEmUp.Characters
             yield return new WaitForSeconds(0.3f);
             if (currentState != CharacterState.Skill) yield break;
 
-            Vector3 spawnPos = transform.position + new Vector3(facingDirection * 1.5f, 1.15f, 0f);
+            float groundRefY = Mathf.Max(transform.position.y, StickmanBeatEmUp.Enemies.EnemyBase.GROUND_Y);
+            Vector3 spawnPos = new Vector3(transform.position.x + facingDirection * 1.5f, groundRefY + 1.05f, transform.position.z);
             PlayCharacterSfx("Eren/eren_I_titan_rock_throw", 0.95f);
             if (rockProjectilePrefab != null)
             {
@@ -286,7 +287,9 @@ namespace StickmanBeatEmUp.Characters
                     );
                     proj.ConfigureTitanBoulder(7.0f, null);
                     proj.SetImpactSfx("Eren/eren_I_titan_rock_smash", 1.0f, 0.05f);
-                    proj.Initialize(dData, new Vector2(facingDirection, 0f), enemyLayerMask, true);
+                    // Ném chéo nhẹ xuống tầm mục tiêu mặt đất (kết hợp trọng lực trong Projectile) để đá không bay lơ lửng ngang đầu
+                    Vector2 throwDir = new Vector2(facingDirection, -0.18f).normalized;
+                    proj.Initialize(dData, throwDir, enemyLayerMask, true);
                 }
             }
 

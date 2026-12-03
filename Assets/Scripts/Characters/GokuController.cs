@@ -423,6 +423,13 @@ namespace StickmanBeatEmUp.Characters
             if (kiExplosionPrefab != null)
             {
                 GameObject expObj = Instantiate(kiExplosionPrefab, spawnPos, Quaternion.identity);
+                // Tránh đám mây cháy cam (FX_Explosion_0) đè lên nhân vật và lạc màu với sóng Ki vẽ sẵn trên Goku_DashJ / Goku_SSJ_DashJ
+                SpriteRenderer expSr = expObj.GetComponent<SpriteRenderer>();
+                if (expSr != null)
+                {
+                    expSr.sortingOrder = (spriteRenderer != null ? spriteRenderer.sortingOrder - 1 : 4);
+                    expSr.enabled = false;
+                }
                 Explosion exp = expObj.GetComponent<Explosion>();
                 if (exp != null)
                 {
@@ -454,7 +461,8 @@ namespace StickmanBeatEmUp.Characters
             rb.linearVelocity = Vector2.zero;
             isInvulnerable = true;
 
-            if (transformAuraEffect != null) transformAuraEffect.SetActive(true);
+            // Bộ sprite Goku SSJ vẽ lại đã có sẵn hào quang lửa vàng — tắt vòng tròn vàng mờ cũ
+            if (transformAuraEffect != null) transformAuraEffect.SetActive(false);
             if (spriteRenderer != null) spriteRenderer.color = Color.white;
 
             // Sóng xung kích nổ năng lượng khi biến hình
@@ -507,16 +515,17 @@ namespace StickmanBeatEmUp.Characters
 
             try
             {
-                // Nhảy lơ lửng lên không trung tích quả cầu Genki Dama
+                // Nhảy lơ lửng lên không trung tích quả cầu Genki Dama (0.18s khớp Frame 0-1)
+                const float riseDuration = 0.18f;
                 Vector3 startPos = transform.position;
                 Vector3 airPos = new Vector3(startPos.x, Mathf.Min(startPos.y + 3f, mapMaxY - 0.5f), startPos.z);
                 float t = 0f;
-                while (t < 0.2f)
+                while (t < riseDuration)
                 {
                     if (IsDead || currentState != CharacterState.Skill) yield break;
                     isInvulnerable = true;
                     if (rb != null) rb.linearVelocity = Vector2.zero;
-                    transform.position = Vector3.Lerp(startPos, airPos, t / 0.2f);
+                    transform.position = Vector3.Lerp(startPos, airPos, t / riseDuration);
                     t += Time.deltaTime;
                     yield return null;
                 }
@@ -557,8 +566,8 @@ namespace StickmanBeatEmUp.Characters
                 genkiProj.Initialize(gameObject, genkiDamage, facingDirection, enemyLayerMask, EnemyBase.GROUND_Y);
                 PlayCharacterSfx("Goku/goku_dashI_genkidama_charge", 0.95f);
 
-                // Gồng tụ năng lượng Spirit Bomb trên đỉnh đầu trong ~0.55s
-                const float chargeDuration = 0.55f;
+                // Gồng tụ năng lượng Spirit Bomb trên đỉnh đầu trong 0.44s (0.18s -> 0.62s, khớp chính xác Frame 2-4 -> phóng ở Frame 5)
+                const float chargeDuration = 0.44f;
                 float chargeElapsed = 0f;
                 while (chargeElapsed < chargeDuration)
                 {
@@ -582,14 +591,14 @@ namespace StickmanBeatEmUp.Characters
                 genkiProj.SetChargeProgress(1f);
                 bombObj.transform.position = transform.position + overheadOffset;
 
-                // Phóng quả cầu Genki Dama hướng về mục tiêu gần nhất phía trước & mặt đất
+                // Phóng quả cầu Genki Dama đúng khoảnh khắc Frame 5 (t=0.62s)
                 Vector2 launchVelocity = genkiProj.ComputeTargetAimVelocity(bombObj.transform.position);
                 genkiProj.Launch(launchVelocity);
                 PlayCharacterSfx("Goku/goku_dashI_genkidama_launch", 1.0f);
                 bombLaunched = true;
                 activeChargingGenkiDama = null;
 
-                yield return new WaitForSeconds(0.35f);
+                yield return new WaitForSeconds(0.28f);
             }
             finally
             {

@@ -236,50 +236,36 @@ namespace StickmanBeatEmUp.Characters
             PlayCharacterSfx("Diend/diend_I_piercing_shot", 1.0f);
             rb.linearVelocity = Vector2.zero;
 
-            if (isTransformed)
-            {
-                Transform anchor = projectileSpawnPoint != null ? projectileSpawnPoint : transform;
-                Vector3 anchorOffset = projectileSpawnPoint != null ? Vector3.zero : new Vector3(facingDirection * 0.9f, 0.85f, 0f);
-                Vector3 spawnPos = anchor.position + anchorOffset;
+            // Thống nhất hiệu ứng & cơ chế chiêu I giống hệt nhau ở cả dạng Thường và dạng Biến hình (Lord Kiva)
+            Transform anchor = projectileSpawnPoint != null ? projectileSpawnPoint : transform;
+            Vector3 anchorOffset = projectileSpawnPoint != null ? Vector3.zero : new Vector3(facingDirection * 0.9f, 0.85f, 0f);
+            Vector3 spawnPos = anchor.position + anchorOffset;
+            float baseDamage = isTransformed ? stats.transformedSkill2Damage : stats.skill2Damage;
 
-                BeamAttack beam = SpawnPiercingBeam(spawnPos, stats.transformedSkill2Damage, 0.20f, 1.5f);
+            BeamAttack beam = SpawnPiercingBeam(spawnPos, baseDamage, 0.20f, 1.5f);
+            if (beam != null)
+            {
+                beam.ConfigureSkillVfx(BeamAttack.BeamVisualStyle.DiendPiercingCard, anchor, anchorOffset, 0.18f, 0.28f, true);
+                activeChargingPiercingBeam = beam;
+            }
+
+            yield return new WaitForSeconds(0.18f);
+            if (currentState != CharacterState.Skill || activeChargingPiercingBeam != beam)
+            {
                 if (beam != null)
                 {
-                    beam.ConfigureSkillVfx(BeamAttack.BeamVisualStyle.DiendPiercingCard, anchor, anchorOffset, 0.18f, 0.28f, true);
-                    activeChargingPiercingBeam = beam;
+                    beam.CancelCharge();
                 }
-
-                yield return new WaitForSeconds(0.18f);
-                if (currentState != CharacterState.Skill || activeChargingPiercingBeam != beam)
+                if (activeChargingPiercingBeam == beam)
                 {
-                    if (beam != null)
-                    {
-                        beam.CancelCharge();
-                    }
-                    if (activeChargingPiercingBeam == beam)
-                    {
-                        activeChargingPiercingBeam = null;
-                    }
-                    yield break;
-                }
-
-                activeChargingPiercingBeam = null;
-
-                yield return new WaitForSeconds(0.22f);
-                if (currentState == CharacterState.Skill)
-                {
-                    ChangeState(CharacterState.Idle);
+                    activeChargingPiercingBeam = null;
                 }
                 yield break;
             }
 
-            yield return new WaitForSeconds(0.2f);
-            if (currentState != CharacterState.Skill) yield break;
+            activeChargingPiercingBeam = null;
 
-            Vector3 normalSpawnPos = projectileSpawnPoint != null ? projectileSpawnPoint.position : transform.position + new Vector3(facingDirection * 0.9f, 0.85f, 0f);
-            SpawnPiercingBeam(normalSpawnPos, stats.skill2Damage, 0.15f, 1.2f);
-
-            yield return new WaitForSeconds(0.2f);
+            yield return new WaitForSeconds(0.22f);
             if (currentState == CharacterState.Skill)
             {
                 ChangeState(CharacterState.Idle);
