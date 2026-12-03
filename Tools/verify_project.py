@@ -109,6 +109,10 @@ def check_class_filenames():
 
 def check_sprites():
     sprite_dirs = ["UI", "Characters", "Combat", "Enemies"]
+    opaque_ui_backgrounds = {
+        "MainMenu_ThreeHeroes_Thumb.png",
+        "MenuGlobalBackground.png",
+    }
     total = 0
     bad = []
     for sub in sprite_dirs:
@@ -122,7 +126,8 @@ def check_sprites():
                 im_rgba = im.convert("RGBA")
                 w, h = im_rgba.size
                 a0 = im_rgba.getpixel((0, 0))[3]
-                if w <= 0 or h <= 0 or a0 != 0:
+                is_opaque_bg = (sub == "UI" and os.path.basename(p) in opaque_ui_backgrounds)
+                if w <= 0 or h <= 0 or (not is_opaque_bg and a0 != 0):
                     bad.append(f"{p}: size={w}x{h} corner_alpha={a0}")
 
     map_bad = []
