@@ -21,6 +21,7 @@ MonoBehaviour:
   - {fileID: 21300000, guid: 728eafa60abe5294780fc7fa20ea6de6, type: 3}
   - {fileID: 21300000, guid: 9ea5f80e5583c124892c1862099827d8, type: 3}
   - {fileID: 21300000, guid: 2fe5b687905f9b842a185b3196f0cfa4, type: 3}
+  - {fileID: 21300000, guid: b2f6c810d4a943e781c5f2b490e3d511, type: 3}
   vfxFps: 10
   healAmount: 50
   buffDuration: 0

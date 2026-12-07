@@ -2,9 +2,11 @@ using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using StickmanBeatEmUp.Core;
+using StickmanBeatEmUp.CorePure.Entities.Combat;
 using StickmanBeatEmUp.Combat;
 using StickmanBeatEmUp.Enemies;
 using StickmanBeatEmUp.Level;
+using StickmanGame.VFX;
 
 namespace StickmanBeatEmUp.Characters
 {
@@ -37,6 +39,10 @@ namespace StickmanBeatEmUp.Characters
 
         private bool isKaiokenActive = false;
         private Coroutine kaiokenCoroutine;
+        private KaiokenOutlineVfx kaiokenOutlineVfx;
+        private int kaiokenHeartbeatFrame = -1;
+
+        public bool IsKaiokenActive => isKaiokenActive;
 
         private BoxCollider2D cachedMeleeBox;
         private Vector2 originalMeleeBoxSize;
@@ -50,13 +56,27 @@ namespace StickmanBeatEmUp.Characters
         {
             base.Awake();
             CacheMeleeBoxDefaults();
+            EnsureKaiokenOutlineVfx();
         }
 
         private void OnDisable()
         {
+            DeactivateKaioken(restoreSpriteColor: true);
             RestoreNormalHitbox();
             CleanupUnlaunchedGenkiDama();
             CancelChargingKamehameha();
+        }
+
+        protected override void LateUpdate()
+        {
+            base.LateUpdate();
+
+            // Safety guard: if Kaioken coroutine was terminated externally (e.g. RespawnPlayerFullState -> StopAllCoroutines)
+            // or Goku died / transformed to Super Saiyan, turn Kaioken and its crimson outline off immediately.
+            if (isKaiokenActive && (IsDead || isTransformed || kaiokenHeartbeatFrame != Time.frameCount))
+            {
+                DeactivateKaioken(restoreSpriteColor: !IsDead && !isTransformed);
+            }
         }
 
         protected override void ExitCurrentState(CharacterState state)
@@ -77,10 +97,56 @@ namespace StickmanBeatEmUp.Characters
 
         protected override void Die()
         {
+            DeactivateKaioken(restoreSpriteColor: false);
             RestoreNormalHitbox();
             CleanupUnlaunchedGenkiDama();
             CancelChargingKamehameha();
             base.Die();
+        }
+
+        private void EnsureKaiokenOutlineVfx()
+        {
+            if (kaiokenOutlineVfx == null)
+            {
+                kaiokenOutlineVfx = GetComponent<KaiokenOutlineVfx>();
+                if (kaiokenOutlineVfx == null)
+                {
+                    kaiokenOutlineVfx = gameObject.AddComponent<KaiokenOutlineVfx>();
+                }
+            }
+
+            if (spriteRenderer != null)
+            {
+                kaiokenOutlineVfx.Initialize(spriteRenderer);
+            }
+        }
+
+        private void DeactivateKaioken(bool restoreSpriteColor)
+        {
+            if (kaiokenCoroutine != null)
+            {
+                StopCoroutine(kaiokenCoroutine);
+                kaiokenCoroutine = null;
+            }
+
+            bool wasActive = isKaiokenActive;
+            isKaiokenActive = false;
+            kaiokenHeartbeatFrame = -1;
+
+            if (kaiokenOutlineVfx != null)
+            {
+                kaiokenOutlineVfx.SetActive(false);
+            }
+
+            if (restoreSpriteColor && spriteRenderer != null && !IsDead)
+            {
+                spriteRenderer.color = Color.white;
+            }
+
+            if (wasActive)
+            {
+                Debug.Log("<color=white>[Goku Kaioken End]</color>");
+            }
         }
 
         private void CancelChargingKamehameha()
@@ -143,6 +209,26 @@ namespace StickmanBeatEmUp.Characters
             return base.GetCustomSpeedMultiplier() * (isKaiokenActive ? kaiokenSpeedBonus : 1f);
         }
 
+        protected override void PlayJumpSfx() => PlayCharacterSfx("Goku/goku_state_jump", 0.85f, 0.08f);
+        protected override void PlayDashSfx() => PlayCharacterSfx("Goku/goku_state_dash", 0.90f, 0.08f);
+        protected override void PlayDieSfx() => PlayCharacterSfx("Goku/goku_state_die", 1.0f);
+
+        protected override void PlayHurtSfx(DamageData damageData, CombatDamageResult result)
+        {
+            bool isHeavy = damageData.attackType == AttackType.EnemyHeavyAttack
+                || result.FinalHealthDamage >= 18f
+                || damageData.knockbackForce.magnitude >= 7f;
+            PlayCharacterSfx(isHeavy ? "Goku/goku_state_hurt_heavy" : "Goku/goku_state_hurt", isHeavy ? 1.0f : 0.90f, 0.14f);
+        }
+
+        protected override void PlayAttackHitSfx(AttackType attackType, IDamageable target)
+        {
+            if (attackType == AttackType.NormalAttack_J)
+            {
+                PlayCharacterSfx(isTransformed ? "Goku/goku_J_ssj_attack_hit" : "Goku/goku_J_normal_attack_hit", 0.95f, 0.05f);
+            }
+        }
+
         #region Normal Attacks & Skills
         /// <summary>
         /// Đánh thường (Phím J): Chuỗi đấm cận chiến
@@ -155,6 +241,7 @@ namespace StickmanBeatEmUp.Characters
         private IEnumerator PunchRoutine()
         {
             SetActionAnimation(CharacterState.Attack, 0);
+            PlayCharacterSfx("Goku/goku_J_normal_attack_swing", 0.88f, 0.05f);
             rb.linearVelocity = new Vector2(facingDirection * 2f, rb.linearVelocity.y);
 
             float rawDamage = (isTransformed ? stats.transformedNormalAttackDamage : stats.normalAttackDamage) * (isKaiokenActive ? kaiokenDamageBonus : 1f);
@@ -209,6 +296,7 @@ namespace StickmanBeatEmUp.Characters
             if (currentState != CharacterState.Skill) yield break;
 
             Vector3 spawnPos = projectileSpawnPoint != null ? projectileSpawnPoint.position : transform.position + new Vector3(facingDirection * 0.9f, 0.85f, 0f);
+            PlayCharacterSfx("Goku/goku_U_normal_ki_blast", 0.95f);
 
             if (kiBlastPrefab != null)
             {
@@ -233,6 +321,7 @@ namespace StickmanBeatEmUp.Characters
         private IEnumerator SuperSaiyanMultiHitRoutine()
         {
             SetActionAnimation(CharacterState.Skill, 1);
+            PlayCharacterSfx("Goku/goku_U_ssj_multihit_flurry", 1.0f);
             ApplySuperSaiyanHitboxBoost();
 
             try
@@ -290,7 +379,13 @@ namespace StickmanBeatEmUp.Characters
 
         private void ActivateKaioken()
         {
-            if (kaiokenCoroutine != null) StopCoroutine(kaiokenCoroutine);
+            PlayCharacterSfx("Goku/goku_I_normal_kaioken", 1.0f);
+            EnsureKaiokenOutlineVfx();
+            if (kaiokenCoroutine != null)
+            {
+                StopCoroutine(kaiokenCoroutine);
+                kaiokenCoroutine = null;
+            }
             kaiokenCoroutine = StartCoroutine(KaiokenBuffRoutine());
             StartCoroutine(KaiokenCastAnimRoutine());
         }
@@ -309,27 +404,34 @@ namespace StickmanBeatEmUp.Characters
         private IEnumerator KaiokenBuffRoutine()
         {
             isKaiokenActive = true;
+            kaiokenHeartbeatFrame = Time.frameCount;
             Debug.Log("<color=red>[GOKU KAIOKEN ACTIVE!]</color> Tăng 50% Sát thương & 30% Tốc chạy trong 8s!");
 
             if (spriteRenderer != null) spriteRenderer.color = new Color(1f, 0.75f, 0.75f, 1f);
+            if (kaiokenOutlineVfx != null) kaiokenOutlineVfx.SetActive(true);
 
-            yield return new WaitForSeconds(kaiokenDuration);
-
-            isKaiokenActive = false;
-            if (spriteRenderer != null)
+            float remaining = kaiokenDuration;
+            while (remaining > 0f)
             {
-                spriteRenderer.color = Color.white;
+                kaiokenHeartbeatFrame = Time.frameCount;
+                yield return null;
+                remaining -= Time.deltaTime;
             }
-            Debug.Log("<color=white>[Goku Kaioken End]</color>");
+
+            kaiokenCoroutine = null;
+            DeactivateKaioken(restoreSpriteColor: true);
         }
 
         private IEnumerator FireKamehamehaRoutine()
         {
             SetActionAnimation(CharacterState.Skill, 2);
+            PlayCharacterSfx("Goku/goku_I_ssj_kamehameha", 1.0f);
             rb.linearVelocity = Vector2.zero;
 
             Transform anchor = projectileSpawnPoint != null ? projectileSpawnPoint : transform;
-            Vector3 anchorOffset = projectileSpawnPoint != null ? Vector3.zero : new Vector3(facingDirection * 0.9f, 0.85f, 0f);
+            Vector3 anchorOffset = projectileSpawnPoint != null
+                ? new Vector3(-facingDirection * 0.15f, 0.04f, 0f)
+                : new Vector3(facingDirection * 0.55f, 0.89f, 0f);
             Vector3 spawnPos = anchor.position + anchorOffset;
 
             BeamAttack beam = null;
@@ -388,12 +490,20 @@ namespace StickmanBeatEmUp.Characters
         private IEnumerator KiExplosionComboRoutine()
         {
             SetActionAnimation(CharacterState.Attack, 1);
+            PlayCharacterSfx("Goku/goku_dashJ_ki_explosion", 1.0f);
             rb.linearVelocity = Vector2.zero;
 
             Vector3 spawnPos = transform.position + Vector3.up * 0.85f;
             if (kiExplosionPrefab != null)
             {
                 GameObject expObj = Instantiate(kiExplosionPrefab, spawnPos, Quaternion.identity);
+                // Tránh đám mây cháy cam (FX_Explosion_0) đè lên nhân vật và lạc màu với sóng Ki vẽ sẵn trên Goku_DashJ / Goku_SSJ_DashJ
+                SpriteRenderer expSr = expObj.GetComponent<SpriteRenderer>();
+                if (expSr != null)
+                {
+                    expSr.sortingOrder = (spriteRenderer != null ? spriteRenderer.sortingOrder - 1 : 4);
+                    expSr.enabled = false;
+                }
                 Explosion exp = expObj.GetComponent<Explosion>();
                 if (exp != null)
                 {
@@ -420,11 +530,14 @@ namespace StickmanBeatEmUp.Characters
 
         private IEnumerator TransformRoutine()
         {
+            DeactivateKaioken(restoreSpriteColor: true);
             ChangeState(CharacterState.Transform);
+            PlayCharacterSfx("Goku/goku_O_transform_ssj", 1.0f);
             rb.linearVelocity = Vector2.zero;
             isInvulnerable = true;
 
-            if (transformAuraEffect != null) transformAuraEffect.SetActive(true);
+            // Bộ sprite Goku SSJ vẽ lại đã có sẵn hào quang lửa vàng — tắt vòng tròn vàng mờ cũ
+            if (transformAuraEffect != null) transformAuraEffect.SetActive(false);
             if (spriteRenderer != null) spriteRenderer.color = Color.white;
 
             // Sóng xung kích nổ năng lượng khi biến hình
@@ -477,16 +590,17 @@ namespace StickmanBeatEmUp.Characters
 
             try
             {
-                // Nhảy lơ lửng lên không trung tích quả cầu Genki Dama
+                // Nhảy lơ lửng lên không trung tích quả cầu Genki Dama (0.18s khớp Frame 0-1)
+                const float riseDuration = 0.18f;
                 Vector3 startPos = transform.position;
                 Vector3 airPos = new Vector3(startPos.x, Mathf.Min(startPos.y + 3f, mapMaxY - 0.5f), startPos.z);
                 float t = 0f;
-                while (t < 0.2f)
+                while (t < riseDuration)
                 {
                     if (IsDead || currentState != CharacterState.Skill) yield break;
                     isInvulnerable = true;
                     if (rb != null) rb.linearVelocity = Vector2.zero;
-                    transform.position = Vector3.Lerp(startPos, airPos, t / 0.2f);
+                    transform.position = Vector3.Lerp(startPos, airPos, t / riseDuration);
                     t += Time.deltaTime;
                     yield return null;
                 }
@@ -525,9 +639,10 @@ namespace StickmanBeatEmUp.Characters
                 float rawDamage = (stats != null ? stats.specialComboDamage : 35f) * (isKaiokenActive ? kaiokenDamageBonus : 1f);
                 float genkiDamage = GetModifiedDamage(rawDamage);
                 genkiProj.Initialize(gameObject, genkiDamage, facingDirection, enemyLayerMask, EnemyBase.GROUND_Y);
+                PlayCharacterSfx("Goku/goku_dashI_genkidama_charge", 0.95f);
 
-                // Gồng tụ năng lượng Spirit Bomb trên đỉnh đầu trong ~0.55s
-                const float chargeDuration = 0.55f;
+                // Gồng tụ năng lượng Spirit Bomb trên đỉnh đầu trong 0.44s (0.18s -> 0.62s, khớp chính xác Frame 2-4 -> phóng ở Frame 5)
+                const float chargeDuration = 0.44f;
                 float chargeElapsed = 0f;
                 while (chargeElapsed < chargeDuration)
                 {
@@ -551,13 +666,14 @@ namespace StickmanBeatEmUp.Characters
                 genkiProj.SetChargeProgress(1f);
                 bombObj.transform.position = transform.position + overheadOffset;
 
-                // Phóng quả cầu Genki Dama hướng về mục tiêu gần nhất phía trước & mặt đất
+                // Phóng quả cầu Genki Dama đúng khoảnh khắc Frame 5 (t=0.62s)
                 Vector2 launchVelocity = genkiProj.ComputeTargetAimVelocity(bombObj.transform.position);
                 genkiProj.Launch(launchVelocity);
+                PlayCharacterSfx("Goku/goku_dashI_genkidama_launch", 1.0f);
                 bombLaunched = true;
                 activeChargingGenkiDama = null;
 
-                yield return new WaitForSeconds(0.35f);
+                yield return new WaitForSeconds(0.28f);
             }
             finally
             {

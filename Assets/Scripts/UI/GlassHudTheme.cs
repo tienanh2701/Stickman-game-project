@@ -313,14 +313,24 @@ namespace StickmanBeatEmUp.UI
             // Tier 4 (Disk PNG fallback during Play Mode)
             if (Application.isPlaying)
             {
-                for (int i = 0; i < candidateRelPaths.Length; i++)
+                string[] baseDirs = { Application.dataPath, Application.streamingAssetsPath };
+                for (int b = 0; b < baseDirs.Length; b++)
                 {
-                    string diskPath = Path.Combine(Application.dataPath, candidateRelPaths[i].Replace('/', Path.DirectorySeparatorChar));
-                    Sprite diskSprite = TryCreateSpriteFromDisk(diskPath, resolvedBorder);
-                    if (diskSprite != null)
+                    if (string.IsNullOrEmpty(baseDirs[b])) continue;
+                    for (int i = 0; i < candidateRelPaths.Length; i++)
                     {
-                        CachedSprites[cacheKey] = diskSprite;
-                        return diskSprite;
+                        string rel = candidateRelPaths[i];
+                        if (rel.StartsWith("Assets/", StringComparison.OrdinalIgnoreCase))
+                        {
+                            rel = rel.Substring("Assets/".Length);
+                        }
+                        string diskPath = Path.Combine(baseDirs[b], rel.Replace('/', Path.DirectorySeparatorChar));
+                        Sprite diskSprite = TryCreateSpriteFromDisk(diskPath, resolvedBorder);
+                        if (diskSprite != null)
+                        {
+                            CachedSprites[cacheKey] = diskSprite;
+                            return diskSprite;
+                        }
                     }
                 }
             }

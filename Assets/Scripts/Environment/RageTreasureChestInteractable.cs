@@ -18,6 +18,8 @@ namespace StickmanBeatEmUp.Environment
         private static void ResetStatics()
         {
             proceduralChestSprite = null;
+            cachedClosedChestSprite = null;
+            cachedOpenChestSprite = null;
         }
 
         [Header("Chest Config")]
@@ -26,6 +28,8 @@ namespace StickmanBeatEmUp.Environment
         [SerializeField] private SpriteRenderer spriteRenderer;
 
         private static Sprite proceduralChestSprite;
+        private static Sprite cachedClosedChestSprite;
+        private static Sprite cachedOpenChestSprite;
 
         private BoxCollider2D boxCol;
         private Vector3 baseLocalPos;
@@ -206,9 +210,20 @@ namespace StickmanBeatEmUp.Environment
             if (boxCol != null) boxCol.enabled = false;
             if (spriteRenderer != null)
             {
-                Color ghost = baseTint;
-                ghost.a = 0.16f;
-                spriteRenderer.color = ghost;
+                Sprite openSprite = GetOpenChestSprite();
+                if (openSprite != null)
+                {
+                    spriteRenderer.sprite = openSprite;
+                    Color openedTint = baseTint;
+                    openedTint.a = 0.72f;
+                    spriteRenderer.color = openedTint;
+                }
+                else
+                {
+                    Color ghost = baseTint;
+                    ghost.a = 0.16f;
+                    spriteRenderer.color = ghost;
+                }
             }
 
             StartCoroutine(CampaignHazardSpawner.AnimateExpandingRingRoutine(
@@ -243,13 +258,35 @@ namespace StickmanBeatEmUp.Environment
             if (CampaignHazardSpawner.CanHazardOperate())
             {
                 if (boxCol != null) boxCol.enabled = true;
-                if (spriteRenderer != null) spriteRenderer.color = baseTint;
+                if (spriteRenderer != null)
+                {
+                    spriteRenderer.sprite = GetOrCreateChestSprite();
+                    spriteRenderer.color = baseTint;
+                }
             }
             respawnRoutine = null;
         }
 
+        private static Sprite GetOpenChestSprite()
+        {
+            if (cachedOpenChestSprite == null)
+            {
+                cachedOpenChestSprite = Resources.Load<Sprite>("Hazards/Hazard_RageChest_Open");
+            }
+            return cachedOpenChestSprite;
+        }
+
         private static Sprite GetOrCreateChestSprite()
         {
+            if (cachedClosedChestSprite == null)
+            {
+                cachedClosedChestSprite = Resources.Load<Sprite>("Hazards/Hazard_RageChest_Closed");
+            }
+            if (cachedClosedChestSprite != null)
+            {
+                return cachedClosedChestSprite;
+            }
+
             if (proceduralChestSprite != null)
             {
                 return proceduralChestSprite;

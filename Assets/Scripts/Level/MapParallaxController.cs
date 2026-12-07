@@ -64,6 +64,8 @@ namespace StickmanBeatEmUp.Level
         private int              _layerCount = 0;
 
         private SpriteRenderer   _farSR, _midSR, _nearSR, _mistSR;
+        private SpriteRenderer   _stageBgSR;
+        private bool             _useStageBackground;
         private SpriteRenderer   _groundOverlaySR;
         private ParticleSystem   _ps;
 
@@ -97,14 +99,43 @@ namespace StickmanBeatEmUp.Level
             // Always re-run so ground overlay picks up new bounds even on same world
             _currentWorld = world;
             _initialized  = false;
+            _stageBgSR    = backgroundRenderer;
+            _useStageBackground = (backgroundRenderer != null && level != null && level.backgroundSprite != null);
 
             EnsureCamera();
             EnsureChildRenderers(world);
+            if (_useStageBackground)
+            {
+                ConfigureStageBackground(backgroundRenderer, level.backgroundSprite);
+            }
             EnsureGroundOverlay(world, groundRenderer);
             EnsureParticleSystem(world);
             RebuildLayerArray(world);
 
             _initialized = true;
+        }
+
+        private void ConfigureStageBackground(SpriteRenderer bgSR, Sprite stageSprite)
+        {
+            if (bgSR == null || stageSprite == null) return;
+
+            bgSR.enabled = true;
+            bgSR.sprite = stageSprite;
+            bgSR.color = Color.white;
+            bgSR.sortingOrder = ORDER_FAR;
+
+            // Uniform scale (no stretching) sized to cover full camera height + gentle horizontal parallax pan
+            Vector2 nativeSize = stageSprite.bounds.size;
+            float targetHeight = 13.5f;
+            float scale = (nativeSize.y > 0.01f) ? (targetHeight / nativeSize.y) : 1f;
+            bgSR.transform.localScale = new Vector3(scale, scale, 1f);
+
+            // Align stage building horizon right along GROUND_Y (-2.5f) so buildings are never clipped in half
+            Vector3 pos = bgSR.transform.position;
+            pos.x = ARENA_CENTER_X;
+            pos.y = GROUND_Y + targetHeight * 0.38f;
+            pos.z = 10f;
+            bgSR.transform.position = pos;
         }
 
         // ------------------------------------------------------------------ //
@@ -181,10 +212,51 @@ namespace StickmanBeatEmUp.Level
             _nearSR = GetOrAddTiledSR("Parallax_Near", ORDER_NEAR);
             _mistSR = GetOrAddTiledSR("Parallax_Mist", ORDER_MIST);
 
-            LoadAndSizeTiledSprite(_farSR,  world, "Far",  FAR_HEIGHTS[world]);
-            LoadAndSizeTiledSprite(_midSR,  world, "Mid",  MID_HEIGHTS[world]);
-            LoadAndSizeTiledSprite(_nearSR, world, "Near", NEAR_HEIGHTS[world]);
-            LoadAndSizeTiledSprite(_mistSR, world, "Mist", MIST_HEIGHTS[world]);
+            if (_useStageBackground)
+            {
+                // Use full per-stage redrawn artwork instead of non-seamless tiled Mid/Near layers
+                _farSR.enabled  = false;
+                _midSR.enabled  = false;
+                _nearSR.enabled = false;
+                _mistSR.enabled = true;
+                LoadAndSizeTiledSprite(_mistSR, world, "Mist", MIST_HEIGHTS[world], 1f);
+                return;
+            }
+
+            _farSR.enabled  = true;
+            _midSR.enabled  = true;
+            _nearSR.enabled = true;
+            _mistSR.enabled = true;
+
+            float farNativeH = FAR_HEIGHTS[world];
+            float farScale   = ComputeFarSkyScale(farNativeH);
+            LoadAndSizeTiledSprite(_farSR,  world, "Far",  farNativeH, farScale);
+            LoadAndSizeTiledSprite(_midSR,  world, "Mid",  MID_HEIGHTS[world],  1f);
+            LoadAndSizeTiledSprite(_nearSR, world, "Near", NEAR_HEIGHTS[world], 1f);
+            LoadAndSizeTiledSprite(_mistSR, world, "Mist", MIST_HEIGHTS[world], 1f);
+        }
+
+        private float ComputeFarSkyScale(float nativeHeight)
+        {
+            float safeNative = (nativeHeight > 0.01f) ? nativeHeight : 5.12f;
+            float camOrtho = 5.4f;
+            float camTopY  = 4.5f;
+            if (_camTransform != null)
+            {
+                Camera cam = _camTransform.GetComponent<Camera>();
+                if (cam != null && cam.orthographic && cam.orthographicSize > 0.1f)
+                {
+                    camOrtho = cam.orthographicSize;
+                }
+                camTopY = Mathf.Max(camTopY, _camTransform.position.y + camOrtho + 3.0f);
+            }
+            else
+            {
+                camTopY = 2.5f + camOrtho + 3.0f;
+            }
+
+            float requiredWorldHeight = Mathf.Max(11.5f, camTopY - GROUND_Y);
+            return Mathf.Max(2.25f, requiredWorldHeight / safeNative);
         }
 
         private SpriteRenderer GetOrAddTiledSR(string childName, int sortOrder)
@@ -203,19 +275,21 @@ namespace StickmanBeatEmUp.Level
             return sr;
         }
 
-        private void LoadAndSizeTiledSprite(SpriteRenderer sr, int world, string layerName, float worldHeight)
+        private void LoadAndSizeTiledSprite(SpriteRenderer sr, int world, string layerName, float worldHeight, float uniformScale = 1f)
         {
             Sprite spr = LoadSprite(world, layerName, isTiled: true);
             if (spr != null) sr.sprite = spr;
 
-            // Size to cover full arena width + margin; height from sprite native size
+            // Keep native height in Tiled size (avoid vertical repetition) and scale uniformly when needed (e.g. opaque Far sky)
             float h = (worldHeight > 0.01f) ? worldHeight : 5f;
-            sr.size = new Vector2(TILED_WIDTH, h);
+            float s = (uniformScale > 0.01f) ? uniformScale : 1f;
+            sr.transform.localScale = new Vector3(s, s, 1f);
+            sr.size = new Vector2(TILED_WIDTH / s, h);
 
             // Anchor: bottom of sprite sits on GROUND_Y
             Vector3 pos = sr.transform.position;
             pos.x = ARENA_CENTER_X;
-            pos.y = GROUND_Y + h * 0.5f;
+            pos.y = GROUND_Y + (h * s) * 0.5f;
             sr.transform.position = pos;
         }
 
@@ -234,19 +308,15 @@ namespace StickmanBeatEmUp.Level
 
             if (spr == null)
             {
-                string fullPath = Path.Combine(Application.dataPath, "Sprites", "Maps", "Layers", fileName);
-                if (File.Exists(fullPath))
+                Texture2D tex = LoadMapLayerTextureFromDisk(
+                    fileName,
+                    isTiled ? TextureWrapMode.Repeat : TextureWrapMode.Clamp);
+                if (tex != null)
                 {
-                    byte[] bytes = File.ReadAllBytes(fullPath);
-                    Texture2D tex = new Texture2D(2, 2, TextureFormat.RGBA32, false);
-                    tex.wrapMode = isTiled ? TextureWrapMode.Repeat : TextureWrapMode.Clamp;
-                    if (tex.LoadImage(bytes))
-                    {
-                        spr = Sprite.Create(tex,
-                            new Rect(0, 0, tex.width, tex.height),
-                            new Vector2(0.5f, 0.5f), 100f,
-                            0, SpriteMeshType.FullRect);
-                    }
+                    spr = Sprite.Create(tex,
+                        new Rect(0, 0, tex.width, tex.height),
+                        new Vector2(0.5f, 0.5f), 100f,
+                        0, SpriteMeshType.FullRect);
                 }
             }
 
@@ -254,6 +324,34 @@ namespace StickmanBeatEmUp.Level
                 spr = GetProceduralSprite(world, isTiled);
 
             return spr;
+        }
+
+        private static Texture2D LoadMapLayerTextureFromDisk(string fileName, TextureWrapMode wrapMode)
+        {
+            string[] candidates =
+            {
+                Path.Combine(Application.dataPath, "Sprites", "Maps", "Layers", fileName),
+                Path.Combine(Application.streamingAssetsPath, "Sprites", "Maps", "Layers", fileName)
+            };
+
+            for (int i = 0; i < candidates.Length; i++)
+            {
+                string fullPath = candidates[i];
+                if (string.IsNullOrEmpty(fullPath) || !File.Exists(fullPath)) continue;
+
+                byte[] bytes = File.ReadAllBytes(fullPath);
+                if (bytes == null || bytes.Length == 0) continue;
+
+                Texture2D tex = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+                tex.wrapMode = wrapMode;
+                if (tex.LoadImage(bytes))
+                {
+                    return tex;
+                }
+                Destroy(tex);
+            }
+
+            return null;
         }
 
         private static Sprite GetProceduralSprite(int world, bool isTiled)
@@ -334,19 +432,13 @@ namespace StickmanBeatEmUp.Level
 
             if (spr == null)
             {
-                string fullPath = Path.Combine(Application.dataPath, "Sprites", "Maps", "Layers", fileName);
-                if (File.Exists(fullPath))
+                Texture2D tex = LoadMapLayerTextureFromDisk(fileName, TextureWrapMode.Repeat);
+                if (tex != null)
                 {
-                    byte[] bytes = File.ReadAllBytes(fullPath);
-                    Texture2D tex = new Texture2D(2, 2, TextureFormat.RGBA32, false);
-                    tex.wrapMode = TextureWrapMode.Repeat;
-                    if (tex.LoadImage(bytes))
-                    {
-                        spr = Sprite.Create(tex,
-                            new Rect(0, 0, tex.width, tex.height),
-                            new Vector2(0.5f, 0.5f), 100f,
-                            0, SpriteMeshType.FullRect, Vector4.zero, true);
-                    }
+                    spr = Sprite.Create(tex,
+                        new Rect(0, 0, tex.width, tex.height),
+                        new Vector2(0.5f, 0.5f), 100f,
+                        0, SpriteMeshType.FullRect, Vector4.zero, true);
                 }
             }
             return spr;
@@ -370,6 +462,14 @@ namespace StickmanBeatEmUp.Level
                 lay.driftSpeed = driftSpeed;
                 lay.driftPhase = driftPhase;
                 _layerCount++;
+            }
+
+            if (_useStageBackground && _stageBgSR != null)
+            {
+                // Gentle camera-follow parallax (0.78x) so the 3072x1152 stage map pans smoothly without exposing edges
+                AddLayer(_stageBgSR, 0.78f, 0.0f, 0.0f);
+                AddLayer(_mistSR, FACTOR_MIST, 0.18f, 0.6f);
+                return;
             }
 
             AddLayer(_farSR,  FACTOR_FAR,  0.12f, 0.0f);

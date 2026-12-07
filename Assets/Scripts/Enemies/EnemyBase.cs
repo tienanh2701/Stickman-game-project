@@ -302,6 +302,7 @@ namespace StickmanBeatEmUp.Enemies
             InterruptActions();
             isStaggered = false;
             isFrozen = false;
+            DarkKivaFreezeVfx.ClearEnemyBind(gameObject);
             isSuperArmorActive = false;
             isShielded = false;
             nextAttackTime = 0f;
@@ -358,6 +359,7 @@ namespace StickmanBeatEmUp.Enemies
             StopAllCoroutines();
             DeactivateMeleeHitbox();
             if (enragedAuraRenderer != null) enragedAuraRenderer.enabled = false;
+            DarkKivaFreezeVfx.ClearEnemyBind(gameObject);
             if (rb != null) rb.linearVelocity = Vector2.zero;
             OnDied = null;
             OnHealthChanged = null;
@@ -801,11 +803,13 @@ namespace StickmanBeatEmUp.Enemies
             if (spriteRenderer != null)
             {
                 if (defaultSharedMaterial != null) spriteRenderer.sharedMaterial = defaultSharedMaterial;
-                spriteRenderer.color = new Color(0.55f, 0.85f, 1f, 1f);
+                spriteRenderer.color = originalColor;
             }
+            DarkKivaFreezeVfx.ApplyEnemyBind(gameObject, spriteRenderer);
 
             yield return new WaitForSeconds(duration);
 
+            DarkKivaFreezeVfx.ClearEnemyBind(gameObject);
             if (animator != null) animator.speed = runtimeAttackSpeedMult;
             if (spriteRenderer != null && !IsDead)
             {
@@ -876,6 +880,7 @@ namespace StickmanBeatEmUp.Enemies
             StopAllCoroutines();
             DeactivateMeleeHitbox();
             if (enragedAuraRenderer != null) enragedAuraRenderer.enabled = false;
+            DarkKivaFreezeVfx.ClearEnemyBind(gameObject);
             if (col != null) col.enabled = false;
             if (rb != null)
             {
@@ -905,6 +910,8 @@ namespace StickmanBeatEmUp.Enemies
             StopAllCoroutines();
 
             if (enragedAuraRenderer != null) enragedAuraRenderer.enabled = false;
+            isFrozen = false;
+            DarkKivaFreezeVfx.ClearEnemyBind(gameObject);
             if (animator != null) animator.speed = 1f;
             SetAnimState(GetDeathAnimState());
             if (rb != null)
@@ -949,6 +956,8 @@ namespace StickmanBeatEmUp.Enemies
 
         protected virtual void OnDisable()
         {
+            isFrozen = false;
+            DarkKivaFreezeVfx.ClearEnemyBind(gameObject);
             if (spriteRenderer != null && defaultSharedMaterial != null)
             {
                 spriteRenderer.sharedMaterial = defaultSharedMaterial;
