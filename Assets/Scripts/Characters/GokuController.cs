@@ -6,6 +6,7 @@ using StickmanBeatEmUp.CorePure.Entities.Combat;
 using StickmanBeatEmUp.Combat;
 using StickmanBeatEmUp.Enemies;
 using StickmanBeatEmUp.Level;
+using StickmanGame.VFX;
 
 namespace StickmanBeatEmUp.Characters
 {
@@ -38,6 +39,10 @@ namespace StickmanBeatEmUp.Characters
 
         private bool isKaiokenActive = false;
         private Coroutine kaiokenCoroutine;
+        private KaiokenOutlineVfx kaiokenOutlineVfx;
+        private int kaiokenHeartbeatFrame = -1;
+
+        public bool IsKaiokenActive => isKaiokenActive;
 
         private BoxCollider2D cachedMeleeBox;
         private Vector2 originalMeleeBoxSize;
@@ -51,13 +56,27 @@ namespace StickmanBeatEmUp.Characters
         {
             base.Awake();
             CacheMeleeBoxDefaults();
+            EnsureKaiokenOutlineVfx();
         }
 
         private void OnDisable()
         {
+            DeactivateKaioken(restoreSpriteColor: true);
             RestoreNormalHitbox();
             CleanupUnlaunchedGenkiDama();
             CancelChargingKamehameha();
+        }
+
+        protected override void LateUpdate()
+        {
+            base.LateUpdate();
+
+            // Safety guard: if Kaioken coroutine was terminated externally (e.g. RespawnPlayerFullState -> StopAllCoroutines)
+            // or Goku died / transformed to Super Saiyan, turn Kaioken and its crimson outline off immediately.
+            if (isKaiokenActive && (IsDead || isTransformed || kaiokenHeartbeatFrame != Time.frameCount))
+            {
+                DeactivateKaioken(restoreSpriteColor: !IsDead && !isTransformed);
+            }
         }
 
         protected override void ExitCurrentState(CharacterState state)
@@ -78,10 +97,56 @@ namespace StickmanBeatEmUp.Characters
 
         protected override void Die()
         {
+            DeactivateKaioken(restoreSpriteColor: false);
             RestoreNormalHitbox();
             CleanupUnlaunchedGenkiDama();
             CancelChargingKamehameha();
             base.Die();
+        }
+
+        private void EnsureKaiokenOutlineVfx()
+        {
+            if (kaiokenOutlineVfx == null)
+            {
+                kaiokenOutlineVfx = GetComponent<KaiokenOutlineVfx>();
+                if (kaiokenOutlineVfx == null)
+                {
+                    kaiokenOutlineVfx = gameObject.AddComponent<KaiokenOutlineVfx>();
+                }
+            }
+
+            if (spriteRenderer != null)
+            {
+                kaiokenOutlineVfx.Initialize(spriteRenderer);
+            }
+        }
+
+        private void DeactivateKaioken(bool restoreSpriteColor)
+        {
+            if (kaiokenCoroutine != null)
+            {
+                StopCoroutine(kaiokenCoroutine);
+                kaiokenCoroutine = null;
+            }
+
+            bool wasActive = isKaiokenActive;
+            isKaiokenActive = false;
+            kaiokenHeartbeatFrame = -1;
+
+            if (kaiokenOutlineVfx != null)
+            {
+                kaiokenOutlineVfx.SetActive(false);
+            }
+
+            if (restoreSpriteColor && spriteRenderer != null && !IsDead)
+            {
+                spriteRenderer.color = Color.white;
+            }
+
+            if (wasActive)
+            {
+                Debug.Log("<color=white>[Goku Kaioken End]</color>");
+            }
         }
 
         private void CancelChargingKamehameha()
@@ -315,7 +380,12 @@ namespace StickmanBeatEmUp.Characters
         private void ActivateKaioken()
         {
             PlayCharacterSfx("Goku/goku_I_normal_kaioken", 1.0f);
-            if (kaiokenCoroutine != null) StopCoroutine(kaiokenCoroutine);
+            EnsureKaiokenOutlineVfx();
+            if (kaiokenCoroutine != null)
+            {
+                StopCoroutine(kaiokenCoroutine);
+                kaiokenCoroutine = null;
+            }
             kaiokenCoroutine = StartCoroutine(KaiokenBuffRoutine());
             StartCoroutine(KaiokenCastAnimRoutine());
         }
@@ -334,18 +404,22 @@ namespace StickmanBeatEmUp.Characters
         private IEnumerator KaiokenBuffRoutine()
         {
             isKaiokenActive = true;
+            kaiokenHeartbeatFrame = Time.frameCount;
             Debug.Log("<color=red>[GOKU KAIOKEN ACTIVE!]</color> Tăng 50% Sát thương & 30% Tốc chạy trong 8s!");
 
             if (spriteRenderer != null) spriteRenderer.color = new Color(1f, 0.75f, 0.75f, 1f);
+            if (kaiokenOutlineVfx != null) kaiokenOutlineVfx.SetActive(true);
 
-            yield return new WaitForSeconds(kaiokenDuration);
-
-            isKaiokenActive = false;
-            if (spriteRenderer != null)
+            float remaining = kaiokenDuration;
+            while (remaining > 0f)
             {
-                spriteRenderer.color = Color.white;
+                kaiokenHeartbeatFrame = Time.frameCount;
+                yield return null;
+                remaining -= Time.deltaTime;
             }
-            Debug.Log("<color=white>[Goku Kaioken End]</color>");
+
+            kaiokenCoroutine = null;
+            DeactivateKaioken(restoreSpriteColor: true);
         }
 
         private IEnumerator FireKamehamehaRoutine()
@@ -456,6 +530,7 @@ namespace StickmanBeatEmUp.Characters
 
         private IEnumerator TransformRoutine()
         {
+            DeactivateKaioken(restoreSpriteColor: true);
             ChangeState(CharacterState.Transform);
             PlayCharacterSfx("Goku/goku_O_transform_ssj", 1.0f);
             rb.linearVelocity = Vector2.zero;

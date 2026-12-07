@@ -492,7 +492,18 @@ namespace StickmanBeatEmUp.Core
 
             if (rb != null) rb.linearVelocity = Vector2.zero;
 
-            SpawnBoulderExplosionVisual();
+            Vector3 boulderImpactPos = new Vector3(
+                transform.position.x,
+                Mathf.Max(StickmanBeatEmUp.Enemies.EnemyBase.GROUND_Y, transform.position.y - 0.45f),
+                0f);
+            if (StickmanGame.VFX.TitanCombatVfx.EnsureInstance() != null)
+            {
+                StickmanGame.VFX.TitanCombatVfx.SpawnBoulderImpact(boulderImpactPos, boulderExplosionRadius);
+            }
+            else
+            {
+                SpawnBoulderExplosionVisual();
+            }
             PlayImpactSfx();
             CameraFollowBeatEmUp.Instance?.Shake(0.24f, 0.22f);
 

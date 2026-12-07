@@ -6,6 +6,7 @@ using StickmanBeatEmUp.CorePure.Entities.Combat;
 using StickmanBeatEmUp.Combat;
 using StickmanBeatEmUp.Enemies;
 using StickmanBeatEmUp.Level;
+using StickmanGame.VFX;
 
 namespace StickmanBeatEmUp.Characters
 {
@@ -22,7 +23,9 @@ namespace StickmanBeatEmUp.Characters
 
         [Header("Eren Titan Form Prefabs")]
         [Tooltip("Prefab Sóng xung kích khi Titan Đập Đất (Skill U)")]
+#pragma warning disable 0169
         [SerializeField] private GameObject titanShockwavePrefab;
+#pragma warning restore 0169
 
         [Tooltip("Prefab Tảng Đá Ném gây Stun (Skill I)")]
         [SerializeField] private GameObject rockProjectilePrefab;
@@ -35,11 +38,32 @@ namespace StickmanBeatEmUp.Characters
         [SerializeField] private Color titanSkinColor = new Color(0.9f, 0.75f, 0.65f, 1f);
 
         private Vector3 originalScale;
+        private float nextTitanSteamTime;
 
         protected override void Awake()
         {
             base.Awake();
             originalScale = transform.localScale;
+        }
+
+        protected override void Update()
+        {
+            base.Update();
+            UpdateTitanSteamVfx();
+        }
+
+        private void UpdateTitanSteamVfx()
+        {
+            if (!isTransformed || IsDead) return;
+            if (Time.time < nextTitanSteamTime) return;
+
+            bool isMoving = rb != null && Mathf.Abs(rb.linearVelocity.x) > 0.5f;
+            nextTitanSteamTime = Time.time + (isMoving
+                ? UnityEngine.Random.Range(0.11f, 0.18f)
+                : UnityEngine.Random.Range(0.18f, 0.30f));
+
+            Vector3 bodyCenter = transform.position + Vector3.up * 1.45f;
+            TitanCombatVfx.SpawnTitanSteamWisp(bodyCenter, 0.78f, 1.85f);
         }
 
         protected override void PlayJumpSfx() => PlayCharacterSfx("Eren/eren_state_jump", 0.85f, 0.08f);
@@ -78,6 +102,12 @@ namespace StickmanBeatEmUp.Characters
                 isTransformed, // Titan form có thể phá giáp nhẹ
                 gameObject
             );
+
+            if (isTransformed)
+            {
+                Vector3 swingOrigin = transform.position + new Vector3(facingDirection * 1.35f, 1.35f, 0f);
+                TitanCombatVfx.SpawnTitanMeleeSwing(swingOrigin, facingDirection, false);
+            }
 
             if (meleeHitbox != null) meleeHitbox.Activate(dData);
             yield return new WaitForSeconds(0.2f);
@@ -189,23 +219,9 @@ namespace StickmanBeatEmUp.Characters
 
         private void SpawnLocalizedSlamVfx(Vector3 center)
         {
-            Sprite vfxSprite = titanShockwavePrefab != null
-                ? titanShockwavePrefab.GetComponent<SpriteRenderer>()?.sprite
-                : null;
-            if (vfxSprite == null && spriteRenderer != null)
-            {
-                vfxSprite = spriteRenderer.sprite;
-            }
-            if (vfxSprite == null) return;
-
-            GameObject burst = new GameObject("TitanGroundSlamBurst");
-            burst.transform.position = center;
-            burst.transform.localScale = new Vector3(2.5f, 2.5f, 1f);
-            SpriteRenderer sr = burst.AddComponent<SpriteRenderer>();
-            sr.sprite = vfxSprite;
-            sr.color = new Color(1f, 0.72f, 0.35f, 0.85f);
-            sr.sortingOrder = 7;
-            Destroy(burst, 0.28f);
+            float groundY = Mathf.Max(transform.position.y, EnemyBase.GROUND_Y);
+            Vector3 groundImpactPos = new Vector3(center.x, groundY, 0f);
+            TitanCombatVfx.SpawnGroundSlamImpact(groundImpactPos, facingDirection);
         }
 
         /// <summary>
@@ -266,12 +282,14 @@ namespace StickmanBeatEmUp.Characters
             if (currentState != CharacterState.Skill) yield break;
 
             float groundRefY = Mathf.Max(transform.position.y, StickmanBeatEmUp.Enemies.EnemyBase.GROUND_Y);
-            Vector3 spawnPos = new Vector3(transform.position.x + facingDirection * 1.5f, groundRefY + 1.05f, transform.position.z);
+            Vector3 spawnPos = new Vector3(transform.position.x + facingDirection * 1.5f, groundRefY + 1.35f, transform.position.z);
             PlayCharacterSfx("Eren/eren_I_titan_rock_throw", 0.95f);
+            TitanCombatVfx.SpawnBoulderThrowKickup(new Vector3(transform.position.x, groundRefY, 0f), facingDirection);
+            CameraFollowBeatEmUp.Instance?.Shake(0.14f, 0.14f);
             if (rockProjectilePrefab != null)
             {
                 GameObject rock = Instantiate(rockProjectilePrefab, spawnPos, Quaternion.identity);
-                rock.transform.localScale = new Vector3(2.5f, 2.5f, 1f);
+                rock.transform.localScale = new Vector3(3.6f, 3.6f, 1f);
 
                 Projectile proj = rock.GetComponent<Projectile>();
                 if (proj != null)
@@ -325,8 +343,25 @@ namespace StickmanBeatEmUp.Characters
                 gameObject
             );
 
+            if (isTransformed)
+            {
+                TitanCombatVfx.SpawnTitanSpinSlash(transform.position + Vector3.up * 1.2f, facingDirection);
+            }
+
             if (meleeHitbox != null) meleeHitbox.Activate(dData);
-            yield return new WaitForSeconds(0.25f);
+            if (isTransformed)
+            {
+                yield return new WaitForSeconds(0.12f);
+                if (!IsDead && currentState == CharacterState.Attack)
+                {
+                    TitanCombatVfx.SpawnTitanSpinSlash(transform.position + Vector3.up * 1.15f, -facingDirection);
+                }
+                yield return new WaitForSeconds(0.13f);
+            }
+            else
+            {
+                yield return new WaitForSeconds(0.25f);
+            }
             if (meleeHitbox != null) meleeHitbox.Deactivate();
 
             rb.linearVelocity = Vector2.zero;
@@ -357,6 +392,8 @@ namespace StickmanBeatEmUp.Characters
             {
                 Instantiate(titanLightningVfx, transform.position, Quaternion.identity);
             }
+            TitanCombatVfx.SpawnTransformBurst(transform.position);
+            CameraFollowBeatEmUp.Instance?.Shake(0.30f, 0.26f);
 
             yield return new WaitForSeconds(0.2f);
 
@@ -369,6 +406,7 @@ namespace StickmanBeatEmUp.Characters
                 Heal(stats.transformBonusHealth);
             }
             SetTransformedState(true);
+            nextTitanSteamTime = Time.time + 0.12f;
 
             // Sát thương nổ do hóa Titan hất văng địch xung quanh
             Collider2D[] enemies = Physics2D.OverlapCircleAll(transform.position + Vector3.up * 1.0f, 5f, enemyLayerMask);
@@ -424,8 +462,7 @@ namespace StickmanBeatEmUp.Characters
 
         private IEnumerator SpawnRumblingFeet()
         {
-            int footCount = UnityEngine.Random.Range(6, 9);
-            const float SpawnInterval = 0.11f;
+            int footCount = UnityEngine.Random.Range(18, 25);
 
             float minX;
             float maxX;
@@ -463,22 +500,51 @@ namespace StickmanBeatEmUp.Characters
                 }
             }
 
+            // Build organic jittered X zones across the camera view, then Fisher-Yates shuffle
+            // so stomps fall dramatically and unpredictably instead of a uniform left-to-right line.
+            float padX = Mathf.Min(0.85f, (maxX - minX) * 0.08f);
+            float usableMinX = minX + padX;
+            float usableMaxX = maxX - padX;
+            float zoneWidth = (usableMaxX - usableMinX) / footCount;
+            float[] stompXs = new float[footCount];
+            for (int i = 0; i < footCount; i++)
+            {
+                float zoneCenter = usableMinX + (i + 0.5f) * zoneWidth;
+                float jitter = UnityEngine.Random.Range(-0.38f, 0.38f) * zoneWidth;
+                stompXs[i] = Mathf.Clamp(zoneCenter + jitter, usableMinX, usableMaxX);
+            }
+
+            for (int i = footCount - 1; i > 0; i--)
+            {
+                int swapIdx = UnityEngine.Random.Range(0, i + 1);
+                float temp = stompXs[i];
+                stompXs[i] = stompXs[swapIdx];
+                stompXs[swapIdx] = temp;
+            }
+
             float rawStompDmg = stats != null ? Mathf.Max(35f, stats.specialComboDamage) : 35f;
             float stompDmg = GetModifiedDamage(rawStompDmg);
-            float groundY = EnemyBase.GROUND_Y + 1.5f;
+            float groundY = EnemyBase.GROUND_Y;
+            float horizonDuration = footCount * 0.085f + 1.05f;
 
+            // Spawn distant marching Colossal Titan horizon army inside billowing orange-red Rumbling steam
+            TitanCombatVfx.SpawnRumblingHorizonArmy(minX, maxX, groundY, horizonDuration);
             PlayCharacterSfx("Eren/eren_dashI_rumbling_roar", 1.0f);
-            CameraFollowBeatEmUp.Instance?.Shake(0.35f, 0.32f);
+            CameraFollowBeatEmUp.Instance?.Shake(0.28f, 0.24f);
 
             for (int i = 0; i < footCount; i++)
             {
                 if (IsDead) yield break;
 
-                float t = (i + 0.5f) / footCount;
-                float spawnX = Mathf.Lerp(minX, maxX, t);
-                Vector3 stompPos = new Vector3(spawnX, groundY, 0f);
+                float scaleFactor = UnityEngine.Random.Range(0.85f, 1.30f);
+                float stompScale = 1.15f * scaleFactor;
+                float thicknessMul = UnityEngine.Random.Range(0.90f, 1.14f);
+                float tiltAngle = UnityEngine.Random.Range(-5f, 5f);
+                float dropDelay = UnityEngine.Random.Range(0.08f, 0.18f);
+                bool flipFoot = UnityEngine.Random.value > 0.5f;
 
-                CameraFollowBeatEmUp.Instance?.Shake(0.35f, 0.32f);
+                // FX_ColossalTitanLeg pivot is bottom-center (0.5, 0.0), so sole lands flush on groundY
+                Vector3 stompPos = new Vector3(stompXs[i], groundY, 0f);
 
                 if (colossalStompPrefab != null)
                 {
@@ -486,11 +552,15 @@ namespace StickmanBeatEmUp.Characters
                     TitanStomp stomp = stompObj.GetComponent<TitanStomp>();
                     if (stomp != null)
                     {
-                        stomp.Setup(stompDmg, enemyLayerMask, gameObject, new Vector2(3.6f, 6f), 0.16f, 1.6f);
+                        Vector2 areaSize = new Vector2(3.6f * Mathf.Clamp(scaleFactor, 0.9f, 1.25f), 6f);
+                        stomp.Setup(stompDmg, enemyLayerMask, gameObject, areaSize, dropDelay, stompScale, tiltAngle, flipFoot, thicknessMul);
                     }
                 }
 
-                yield return new WaitForSeconds(SpawnInterval);
+                if (i < footCount - 1)
+                {
+                    yield return new WaitForSeconds(UnityEngine.Random.Range(0.035f, 0.105f));
+                }
             }
         }
         #endregion

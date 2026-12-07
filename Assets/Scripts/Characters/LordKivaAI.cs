@@ -2,6 +2,8 @@ using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using StickmanBeatEmUp.Core;
+using StickmanBeatEmUp.Enemies;
+using StickmanGame.VFX;
 
 namespace StickmanBeatEmUp.Characters
 {
@@ -25,7 +27,9 @@ namespace StickmanBeatEmUp.Characters
         [SerializeField] private Hitbox clawHitbox;
         [SerializeField] private SpriteRenderer spriteRenderer;
         [SerializeField] private Animator animator;
+#pragma warning disable 0169 // Retained for PrefabBuilder serialization; Dark Kiva ultimate now spawns DarkKivaFreezeVfx crimson ring directly
         [SerializeField] private GameObject wingFreezeVfxPrefab;
+#pragma warning restore 0169
 
         private const float KivaScale = 1.35f;
         private static readonly int AnimStateHash = Animator.StringToHash("State");
@@ -334,15 +338,12 @@ namespace StickmanBeatEmUp.Characters
                 animator.SetInteger(AnimStateHash, 2);
             }
 
-            Debug.Log("<color=purple>[DARK KIVA SPECIAL ACTIVE]</color> Kiva mở cánh - Đóng băng toàn bộ kẻ thù!");
+            Debug.Log("<color=red>[DARK KIVA SPECIAL ACTIVE]</color> Kiva mở cánh - Sóng năng lượng đỏ thẫm trói chân toàn bộ kẻ thù!");
 
-            if (wingFreezeVfxPrefab != null)
-            {
-                GameObject vfx = Instantiate(wingFreezeVfxPrefab, transform.position, Quaternion.identity);
-                Destroy(vfx, 1.2f);
-            }
+            // Kích hoạt vòng sóng năng lượng đỏ thẫm (FX_DarkKivaRedRing) lan tỏa từ tâm Lord Kiva ra toàn bản đồ
+            DarkKivaFreezeVfx.SpawnExpandingRing(transform.position + new Vector3(0f, 0.7f, 0f));
 
-            // Quét toàn bộ kẻ thù trên màn hình: gây sát thương TRƯỚC rồi mới đóng băng để TakeDamage không ghi đè trạng thái Freeze!
+            // Quét toàn bộ kẻ thù trên màn hình: gây sát thương TRƯỚC rồi mới trói chân để TakeDamage không ghi đè trạng thái Freeze!
             Collider2D[] allEnemies = Physics2D.OverlapCircleAll(transform.position, 15f, enemyLayer);
             HashSet<IDamageable> affected = new HashSet<IDamageable>();
             foreach (var col in allEnemies)
@@ -358,6 +359,15 @@ namespace StickmanBeatEmUp.Characters
                             ?? col.GetComponentInParent<IFreezable>()
                             ?? (dmg.Transform != null ? dmg.Transform.GetComponent<IFreezable>() : null);
                         freezable?.Freeze(freezeDuration);
+
+                        // Với các mục tiêu không kế thừa EnemyBase (ví dụ Boss), tự động gắn viền đỏ + tia sét đỏ
+                        if (dmg.Transform != null && dmg.Transform.GetComponent<EnemyBase>() == null)
+                        {
+                            DarkKivaFreezeVfx.ApplyEnemyBind(
+                                dmg.Transform.gameObject,
+                                dmg.Transform.GetComponentInChildren<SpriteRenderer>(),
+                                freezeDuration);
+                        }
                     }
                 }
             }

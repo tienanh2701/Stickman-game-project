@@ -360,7 +360,8 @@ namespace StickmanBeatEmUp.Characters
                 }
             }
 
-            if (transformAuraEffect != null) transformAuraEffect.SetActive(true);
+            // Giữ tắt vòng tròn vàng mờ cũ khi triệu hồi Lord Kiva (đồng bộ với GokuController)
+            if (transformAuraEffect != null) transformAuraEffect.SetActive(false);
             SetTransformedState(true, kivaLifetime);
             if (stats.transformBonusHealth > 0f)
             {
